@@ -34,7 +34,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const patient = await storage.getPatientByUserId(userId);
       
       res.json({
-        ...user,
+        id: user?.id || userId,
+        email: user?.email || req.user.claims.email,
+        firstName: user?.firstName || req.user.claims.first_name,
+        lastName: user?.lastName || req.user.claims.last_name,
+        profileImageUrl: user?.profileImageUrl || req.user.claims.profile_image_url,
+        createdAt: user?.createdAt || new Date(),
+        updatedAt: user?.updatedAt || new Date(),
         hasPatientProfile: !!patient,
         patient: patient || null,
       });
@@ -296,7 +302,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         progressScore: Math.round(progressScore),
         reminders: todayReminders.length,
         supportScore: 92, // Fixed support score based on engagement
-      };
+      } as const;
 
       res.json(stats);
     } catch (error) {
