@@ -52,13 +52,7 @@ export default function Onboarding() {
   const onSubmit = async (data: InsertPatient) => {
     setIsSubmitting(true);
     try {
-      // Convert numeric values to strings for decimal fields
-      const formattedData = {
-        ...data,
-        height: data.height?.toString(),
-        weight: data.weight?.toString(),
-      };
-      await createPatientMutation.mutateAsync(formattedData);
+      await createPatientMutation.mutateAsync(data);
     } finally {
       setIsSubmitting(false);
     }

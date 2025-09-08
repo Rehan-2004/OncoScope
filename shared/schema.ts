@@ -113,6 +113,9 @@ export const insertPatientSchema = createInsertSchema(patients).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+}).extend({
+  height: z.number().optional().transform((val) => val?.toString()),
+  weight: z.number().optional().transform((val) => val?.toString()),
 });
 export type InsertPatient = z.infer<typeof insertPatientSchema>;
 export type Patient = typeof patients.$inferSelect;
