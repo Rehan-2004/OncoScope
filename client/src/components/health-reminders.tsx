@@ -156,7 +156,7 @@ export default function HealthReminders() {
                       <FormItem>
                         <FormLabel>Title</FormLabel>
                         <FormControl>
-                          <Input placeholder="Take medication" {...field} data-testid="input-reminder-title" />
+                          <Input placeholder="Take medication" {...field} value={field.value || ""} data-testid="input-reminder-title" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -195,7 +195,7 @@ export default function HealthReminders() {
                       <FormItem>
                         <FormLabel>Time</FormLabel>
                         <FormControl>
-                          <Input placeholder="9:00 AM" {...field} data-testid="input-reminder-time" />
+                          <Input placeholder="9:00 AM" {...field} value={field.value || ""} data-testid="input-reminder-time" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

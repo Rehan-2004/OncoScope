@@ -96,6 +96,7 @@ export default function Onboarding() {
                             type="number"
                             placeholder="45"
                             {...field}
+                            value={field.value ?? ""}
                             onChange={(e) => field.onChange(parseInt(e.target.value) || undefined)}
                             data-testid="input-age"
                           />
@@ -111,7 +112,7 @@ export default function Onboarding() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Gender</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
+                        <Select onValueChange={field.onChange} defaultValue={field.value || ""}>
                           <FormControl>
                             <SelectTrigger data-testid="select-gender">
                               <SelectValue placeholder="Select Gender" />
@@ -142,6 +143,7 @@ export default function Onboarding() {
                             step="0.1"
                             placeholder="175"
                             {...field}
+                            value={field.value ?? ""}
                             onChange={(e) => field.onChange(parseFloat(e.target.value) || undefined)}
                             data-testid="input-height"
                           />
@@ -163,6 +165,7 @@ export default function Onboarding() {
                             step="0.1"
                             placeholder="70"
                             {...field}
+                            value={field.value ?? ""}
                             onChange={(e) => field.onChange(parseFloat(e.target.value) || undefined)}
                             data-testid="input-weight"
                           />
