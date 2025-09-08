@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, isAuthenticated } from "./replitAuth";
+import { setupAuth, isAuthenticated } from "./auth";
 import { insertPatientSchema, insertMriScanSchema, insertHealthReminderSchema, insertChatMessageSchema } from "@shared/schema";
 import multer from "multer";
 import path from "path";
@@ -26,34 +26,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Auth middleware
   await setupAuth(app);
 
-  // Auth routes
-  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.user.claims.sub;
-      const user = await storage.getUser(userId);
-      const patient = await storage.getPatientByUserId(userId);
-      
-      res.json({
-        id: user?.id || userId,
-        email: user?.email || req.user.claims.email,
-        firstName: user?.firstName || req.user.claims.first_name,
-        lastName: user?.lastName || req.user.claims.last_name,
-        profileImageUrl: user?.profileImageUrl || req.user.claims.profile_image_url,
-        createdAt: user?.createdAt || new Date(),
-        updatedAt: user?.updatedAt || new Date(),
-        hasPatientProfile: !!patient,
-        patient: patient || null,
-      });
-    } catch (error) {
-      console.error("Error fetching user:", error);
-      res.status(500).json({ message: "Failed to fetch user" });
-    }
-  });
+  // Auth routes - now handled in auth.ts
 
   // Patient profile routes
   app.post('/api/patients', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patientData = insertPatientSchema.parse({
         ...req.body,
         userId,
@@ -69,7 +47,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get('/api/patients/me', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -86,7 +64,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // MRI scan routes
   app.post('/api/mri-scans/upload', isAuthenticated, upload.single('mriFile'), async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -131,7 +109,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get('/api/mri-scans', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -149,7 +127,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Health reminders routes
   app.get('/api/health-reminders', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -166,7 +144,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post('/api/health-reminders', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -202,7 +180,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Chat routes
   app.get('/api/chat/messages', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -219,7 +197,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post('/api/chat/messages', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {
@@ -275,7 +253,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Dashboard stats route
   app.get('/api/dashboard/stats', isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
       
       if (!patient) {

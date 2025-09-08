@@ -22,9 +22,11 @@ import {
 import { randomUUID } from "crypto";
 
 export interface IStorage {
-  // User operations (required for Replit Auth)
+  // User operations
   getUser(id: string): Promise<User | undefined>;
-  upsertUser(user: UpsertUser): Promise<User>;
+  getUserByUsername(username: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  createUser(user: UpsertUser): Promise<User>;
   
   // Patient operations
   getPatientByUserId(userId: string): Promise<Patient | undefined>;
@@ -73,30 +75,27 @@ export class MemStorage implements IStorage {
     return this.users.get(id);
   }
 
-  async upsertUser(userData: UpsertUser): Promise<User> {
-    const existingUser = Array.from(this.users.values()).find(u => u.id === userData.id);
-    
-    if (existingUser) {
-      const updatedUser: User = { 
-        ...existingUser, 
-        ...userData, 
-        updatedAt: new Date() 
-      };
-      this.users.set(existingUser.id, updatedUser);
-      return updatedUser;
-    } else {
-      const newUser: User = {
-        id: userData.id || randomUUID(),
-        email: userData.email || null,
-        firstName: userData.firstName || null,
-        lastName: userData.lastName || null,
-        profileImageUrl: userData.profileImageUrl || null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      this.users.set(newUser.id, newUser);
-      return newUser;
-    }
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(u => u.username === username);
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(u => u.email === email);
+  }
+
+  async createUser(userData: UpsertUser): Promise<User> {
+    const newUser: User = {
+      id: userData.id || randomUUID(),
+      username: userData.username,
+      email: userData.email,
+      password: userData.password,
+      firstName: userData.firstName || null,
+      lastName: userData.lastName || null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.users.set(newUser.id, newUser);
+    return newUser;
   }
 
   // Patient operations
