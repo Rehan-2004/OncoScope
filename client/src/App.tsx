@@ -32,7 +32,7 @@ function Router() {
         <Route path="/" component={Landing} />
       ) : (
         <>
-          {!user?.hasPatientProfile ? (
+          {!(user as any)?.hasPatientProfile ? (
             <Route path="/" component={Onboarding} />
           ) : (
             <Route path="/" component={Dashboard} />

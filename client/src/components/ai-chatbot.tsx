@@ -57,7 +57,8 @@ export default function AiChatbot() {
     sendMessageMutation.mutate(question);
   };
 
-  const formatTime = (date: string) => {
+  const formatTime = (date: string | Date | null) => {
+    if (!date) return '';
     return new Date(date).toLocaleTimeString('en-US', {
       hour: 'numeric',
       minute: '2-digit',

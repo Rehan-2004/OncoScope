@@ -46,7 +46,7 @@ export default function EducationalResources() {
               >
                 <div className="flex items-start space-x-3">
                   <div className={`p-2 rounded-lg ${getCategoryColor(resource.category)}`}>
-                    <i className={resource.iconClass}></i>
+                    <i className={resource.iconClass || 'fas fa-info'}></i>
                   </div>
                   <div className="flex-1">
                     <h4 className="font-medium text-foreground" data-testid={`resource-title-${resource.id}`}>

@@ -11,6 +11,22 @@ import HealthReminders from "@/components/health-reminders";
 import ProgressVisualization from "@/components/progress-visualization";
 import EducationalResources from "@/components/educational-resources";
 import MotivationalMessage from "@/components/motivational-message";
+import type { MriScan } from "@shared/schema";
+
+interface DashboardStats {
+  totalScans: number;
+  progressScore: number;
+  reminders: number;
+  supportScore: number;
+}
+
+interface UserWithProfile {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  hasPatientProfile?: boolean;
+}
 
 export default function Dashboard() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -31,12 +47,12 @@ export default function Dashboard() {
     }
   }, [isAuthenticated, isLoading, toast]);
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
+  const { data: stats, isLoading: statsLoading } = useQuery<DashboardStats>({
     queryKey: ["/api/dashboard/stats"],
     retry: false,
   });
 
-  const { data: scans, isLoading: scansLoading } = useQuery({
+  const { data: scans, isLoading: scansLoading } = useQuery<MriScan[]>({
     queryKey: ["/api/mri-scans"],
     retry: false,
   });
@@ -75,13 +91,13 @@ export default function Dashboard() {
               <div className="flex items-center space-x-3">
                 <div className="text-right">
                   <p className="text-sm font-medium text-foreground" data-testid="text-user-name">
-                    {user?.firstName} {user?.lastName}
+                    {(user as UserWithProfile)?.firstName} {(user as UserWithProfile)?.lastName}
                   </p>
                   <p className="text-xs text-muted-foreground">Patient ID: #ONS2024</p>
                 </div>
                 <div className="h-8 w-8 bg-primary rounded-full flex items-center justify-center">
                   <span className="text-primary-foreground text-sm font-medium">
-                    {user?.firstName?.[0]}{user?.lastName?.[0]}
+                    {(user as UserWithProfile)?.firstName?.[0]}{(user as UserWithProfile)?.lastName?.[0]}
                   </span>
                 </div>
               </div>
@@ -102,7 +118,7 @@ export default function Dashboard() {
         {/* Welcome Section */}
         <div className="mb-8">
           <h2 className="text-2xl font-bold text-foreground mb-2">
-            Welcome back, <span data-testid="text-welcome-name">{user?.firstName}</span>
+            Welcome back, <span data-testid="text-welcome-name">{(user as UserWithProfile)?.firstName}</span>
           </h2>
           <p className="text-muted-foreground">
             Here's your health dashboard with the latest updates on your care journey.
