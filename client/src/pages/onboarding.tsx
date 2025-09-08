@@ -17,19 +17,19 @@ export default function Onboarding() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const form = useForm<InsertPatient>({
-    resolver: zodResolver(insertPatientSchema),
+  const form = useForm({
+    resolver: zodResolver(insertPatientSchema.omit({ userId: true })),
     defaultValues: {
-      age: "" as any,
+      age: 0,
       gender: "",
-      height: "" as any,
-      weight: "" as any,
+      height: "",
+      weight: "",
     },
     mode: "onChange",
   });
 
   const createPatientMutation = useMutation({
-    mutationFn: async (data: InsertPatient) => {
+    mutationFn: async (data: any) => {
       const response = await apiRequest("POST", "/api/patients", data);
       return response.json();
     },
@@ -50,7 +50,7 @@ export default function Onboarding() {
     },
   });
 
-  const onSubmit = async (data: InsertPatient) => {
+  const onSubmit = async (data: any) => {
     console.log("Form submitted with data:", data);
     console.log("Form errors:", form.formState.errors);
     setIsSubmitting(true);
@@ -142,12 +142,10 @@ export default function Onboarding() {
                         <FormLabel>Height (cm)</FormLabel>
                         <FormControl>
                           <Input
-                            type="number"
-                            step="0.1"
-                            placeholder="175"
+                            type="text"
+                            placeholder="175.5"
                             {...field}
-                            value={field.value ?? ""}
-                            onChange={(e) => field.onChange(parseFloat(e.target.value) || undefined)}
+                            value={field.value || ""}
                             data-testid="input-height"
                           />
                         </FormControl>
@@ -164,12 +162,10 @@ export default function Onboarding() {
                         <FormLabel>Weight (kg)</FormLabel>
                         <FormControl>
                           <Input
-                            type="number"
-                            step="0.1"
-                            placeholder="70"
+                            type="text"
+                            placeholder="70.5"
                             {...field}
-                            value={field.value ?? ""}
-                            onChange={(e) => field.onChange(parseFloat(e.target.value) || undefined)}
+                            value={field.value || ""}
                             data-testid="input-weight"
                           />
                         </FormControl>

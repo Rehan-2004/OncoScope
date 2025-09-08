@@ -109,13 +109,12 @@ export const motivationalMessages = pgTable("motivational_messages", {
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 
-export const insertPatientSchema = createInsertSchema(patients).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-}).extend({
-  height: z.number().optional().transform((val) => val?.toString()),
-  weight: z.number().optional().transform((val) => val?.toString()),
+export const insertPatientSchema = z.object({
+  userId: z.string(),
+  age: z.number().min(1).max(120),
+  gender: z.string().min(1),
+  height: z.string().min(1),
+  weight: z.string().min(1),
 });
 export type InsertPatient = z.infer<typeof insertPatientSchema>;
 export type Patient = typeof patients.$inferSelect;
