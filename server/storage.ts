@@ -107,7 +107,11 @@ export class MemStorage implements IStorage {
   async createPatient(patientData: InsertPatient): Promise<Patient> {
     const patient: Patient = {
       id: randomUUID(),
-      ...patientData,
+      userId: patientData.userId,
+      age: patientData.age || null,
+      gender: patientData.gender || null,
+      height: patientData.height || null,
+      weight: patientData.weight || null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -132,13 +136,25 @@ export class MemStorage implements IStorage {
   async getMriScansByPatientId(patientId: string): Promise<MriScan[]> {
     return Array.from(this.mriScans.values())
       .filter(scan => scan.patientId === patientId)
-      .sort((a, b) => new Date(b.scanDate).getTime() - new Date(a.scanDate).getTime());
+      .sort((a, b) => {
+        const dateA = a.scanDate ? new Date(a.scanDate).getTime() : 0;
+        const dateB = b.scanDate ? new Date(b.scanDate).getTime() : 0;
+        return dateB - dateA;
+      });
   }
 
   async createMriScan(scanData: InsertMriScan): Promise<MriScan> {
     const scan: MriScan = {
       id: randomUUID(),
-      ...scanData,
+      patientId: scanData.patientId,
+      fileName: scanData.fileName,
+      filePath: scanData.filePath,
+      scanDate: scanData.scanDate || null,
+      tumorType: scanData.tumorType || null,
+      tumorGrade: scanData.tumorGrade || null,
+      tumorSize: scanData.tumorSize || null,
+      confidence: scanData.confidence || null,
+      analysisComplete: scanData.analysisComplete || null,
       createdAt: new Date(),
     };
     this.mriScans.set(scan.id, scan);
@@ -165,13 +181,23 @@ export class MemStorage implements IStorage {
   async getHealthRemindersByPatientId(patientId: string): Promise<HealthReminder[]> {
     return Array.from(this.healthReminders.values())
       .filter(reminder => reminder.patientId === patientId)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      .sort((a, b) => {
+        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return dateA - dateB;
+      });
   }
 
   async createHealthReminder(reminderData: InsertHealthReminder): Promise<HealthReminder> {
     const reminder: HealthReminder = {
       id: randomUUID(),
-      ...reminderData,
+      patientId: reminderData.patientId,
+      title: reminderData.title,
+      type: reminderData.type,
+      time: reminderData.time || null,
+      frequency: reminderData.frequency || null,
+      completed: reminderData.completed || null,
+      completedAt: reminderData.completedAt || null,
       createdAt: new Date(),
     };
     this.healthReminders.set(reminder.id, reminder);
@@ -198,13 +224,20 @@ export class MemStorage implements IStorage {
   async getChatMessagesByPatientId(patientId: string): Promise<ChatMessage[]> {
     return Array.from(this.chatMessages.values())
       .filter(message => message.patientId === patientId)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      .sort((a, b) => {
+        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return dateA - dateB;
+      });
   }
 
   async createChatMessage(messageData: InsertChatMessage): Promise<ChatMessage> {
     const message: ChatMessage = {
       id: randomUUID(),
-      ...messageData,
+      patientId: messageData.patientId,
+      message: messageData.message,
+      isFromPatient: messageData.isFromPatient,
+      contextData: messageData.contextData || null,
       createdAt: new Date(),
     };
     this.chatMessages.set(message.id, message);
