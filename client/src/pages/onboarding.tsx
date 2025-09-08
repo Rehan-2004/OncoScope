@@ -20,11 +20,12 @@ export default function Onboarding() {
   const form = useForm<InsertPatient>({
     resolver: zodResolver(insertPatientSchema),
     defaultValues: {
-      age: undefined,
+      age: "" as any,
       gender: "",
-      height: undefined,
-      weight: undefined,
+      height: "" as any,
+      weight: "" as any,
     },
+    mode: "onChange",
   });
 
   const createPatientMutation = useMutation({
@@ -178,14 +179,21 @@ export default function Onboarding() {
                   />
                 </div>
 
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={isSubmitting}
-                  data-testid="button-create-profile"
-                >
-                  {isSubmitting ? "Creating Profile..." : "Create Account"}
-                </Button>
+                <div className="space-y-2">
+                  {Object.keys(form.formState.errors).length > 0 && (
+                    <div className="text-red-500 text-sm">
+                      Please fill in all required fields correctly
+                    </div>
+                  )}
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={isSubmitting || !form.formState.isValid}
+                    data-testid="button-create-profile"
+                  >
+                    {isSubmitting ? "Creating Profile..." : "Create Account"}
+                  </Button>
+                </div>
               </form>
             </Form>
 
