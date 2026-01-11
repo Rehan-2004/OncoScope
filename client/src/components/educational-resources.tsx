@@ -1,78 +1,368 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import type { EducationalResource } from "@shared/schema";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+interface EducationalResource {
+  id: string;
+  title: string;
+  description: string | null;
+  content: string;
+  category: string;
+  resourceType?: string | null;
+  videoUrl?: string | null;
+  externalUrl?: string | null;
+  source?: string | null;
+  readingTime: number | null;
+  iconClass: string | null;
+  thumbnailUrl?: string | null;
+  createdAt: Date | null;
+}
+
+interface MriScan {
+  id: string;
+  tumorType: string | null;
+  analysisComplete: boolean | null;
+}
+
+interface PersonalizedResourcesResponse {
+  resources: EducationalResource[];
+  diagnosis: string | null;
+  hasDiagnosis: boolean;
+}
 
 export default function EducationalResources() {
-  const { data: resources, isLoading } = useQuery<EducationalResource[]>({
-    queryKey: ["/api/educational-resources"],
+  const [selectedResource, setSelectedResource] = useState<EducationalResource | null>(null);
+  const [activeTab, setActiveTab] = useState("all");
+  
+  // Get the user's latest MRI scan to check for diagnosis
+  const { data: scans } = useQuery<MriScan[]>({
+    queryKey: ["/api/mri-scans"],
     retry: false,
+  });
+
+  // Find the latest diagnosed scan
+  const diagnosedScan = scans?.find(s => s.tumorType && s.analysisComplete);
+  const tumorType = diagnosedScan?.tumorType?.toLowerCase();
+
+  // Get personalized resources based on diagnosis
+  const { data: resources, isLoading } = useQuery<EducationalResource[]>({
+    queryKey: ["/api/educational-resources/personalized"],
+    retry: false,
+    enabled: !!diagnosedScan, // Only fetch when there's a diagnosis
+  });
+
+  // Filter resources to only show the detected tumor type + support resources
+  const filteredByDiagnosis = resources?.filter(r => {
+    const category = r.category.toLowerCase();
+    // Show resources matching the tumor type or general support/treatment resources
+    return category === tumorType || category === "support" || category === "treatment";
   });
 
   const getCategoryColor = (category: string) => {
     switch (category) {
-      case "understanding":
-        return "bg-blue-100 text-blue-600";
-      case "nutrition":
-        return "bg-green-100 text-green-600";
-      case "myths":
-        return "bg-purple-100 text-purple-600";
-      case "exercise":
-        return "bg-orange-100 text-orange-600";
+      case "glioma":
+        return "bg-blue-100 text-blue-700 border-blue-200";
+      case "meningioma":
+        return "bg-purple-100 text-purple-700 border-purple-200";
+      case "pituitary":
+        return "bg-teal-100 text-teal-700 border-teal-200";
+      case "support":
+        return "bg-pink-100 text-pink-700 border-pink-200";
+      case "treatment":
+        return "bg-red-100 text-red-700 border-red-200";
       default:
-        return "bg-gray-100 text-gray-600";
+        return "bg-slate-100 text-slate-700 border-slate-200";
     }
   };
 
-  const openResource = (resource: EducationalResource) => {
-    // In a real implementation, this would open a modal or navigate to a detailed view
-    console.log("Opening resource:", resource.title);
+  const getResourceTypeIcon = (resourceType: string | null | undefined) => {
+    switch (resourceType) {
+      case "video":
+        return "fas fa-play-circle";
+      case "external_link":
+        return "fas fa-external-link-alt";
+      case "support_group":
+        return "fas fa-users";
+      default:
+        return "fas fa-file-alt";
+    }
   };
 
-  return (
-    <Card>
-      <CardContent className="p-6">
-        <h3 className="text-lg font-semibold text-foreground mb-6">Educational Resources</h3>
+  const getResourceTypeBadge = (resourceType: string | null | undefined) => {
+    switch (resourceType) {
+      case "video":
+        return { label: "Video", color: "bg-red-500" };
+      case "external_link":
+        return { label: "Medical Resource", color: "bg-blue-500" };
+      case "support_group":
+        return { label: "Support", color: "bg-green-500" };
+      default:
+        return { label: "Article", color: "bg-gray-500" };
+    }
+  };
 
-        {isLoading ? (
-          <div className="text-center text-muted-foreground">Loading resources...</div>
-        ) : resources && resources.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {resources.map((resource) => (
-              <div
-                key={resource.id}
-                className="p-4 border border-border rounded-lg hover:shadow-md transition-shadow cursor-pointer"
-                onClick={() => openResource(resource)}
-                data-testid={`resource-${resource.id}`}
-              >
-                <div className="flex items-start space-x-3">
-                  <div className={`p-2 rounded-lg ${getCategoryColor(resource.category)}`}>
-                    <i className={resource.iconClass || 'fas fa-info'}></i>
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-medium text-foreground" data-testid={`resource-title-${resource.id}`}>
-                      {resource.title}
-                    </h4>
-                    <p className="text-sm text-muted-foreground mt-1" data-testid={`resource-description-${resource.id}`}>
-                      {resource.description}
-                    </p>
-                    <span className="text-xs text-primary font-medium mt-2 inline-block" data-testid={`resource-time-${resource.id}`}>
-                      {resource.readingTime} min read
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
+  const getTumorDisplayName = (type: string | undefined) => {
+    if (!type) return "";
+    switch (type.toLowerCase()) {
+      case "glioma": return "Glioma";
+      case "meningioma": return "Meningioma";
+      case "pituitary": return "Pituitary Tumor";
+      default: return type;
+    }
+  };
+
+  const displayResources = filteredByDiagnosis?.filter(r => {
+    if (activeTab === "all") return true;
+    if (activeTab === "videos") return r.resourceType === "video";
+    if (activeTab === "articles") return r.resourceType === "article" || r.resourceType === "external_link";
+    if (activeTab === "support") return r.category === "support";
+    return true;
+  });
+
+  const openResource = (resource: EducationalResource) => {
+    if (resource.resourceType === "external_link" && resource.externalUrl) {
+      window.open(resource.externalUrl, "_blank", "noopener,noreferrer");
+    } else {
+      setSelectedResource(resource);
+    }
+  };
+
+  // Show prompt to upload MRI if no diagnosis
+  if (!diagnosedScan) {
+    return (
+      <Card className="educational-resources">
+        <CardContent className="p-6">
+          <h3 className="text-lg font-semibold text-foreground mb-4">Educational Resources</h3>
+          <div className="text-center py-8 bg-muted/30 rounded-lg border-2 border-dashed border-muted-foreground/20">
+            <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+              <i className="fas fa-brain text-primary text-2xl"></i>
+            </div>
+            <h4 className="font-medium text-foreground mb-2">Upload Your MRI Scan First</h4>
+            <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-4">
+              Once your MRI scan is analyzed and a diagnosis is made, we'll provide personalized educational resources specifically for your condition.
+            </p>
+            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <i className="fas fa-lock"></i>
+              <span>Resources are tailored to your specific diagnosis</span>
+            </div>
           </div>
-        ) : (
-          <div className="text-center py-8">
-            <i className="fas fa-book text-4xl text-muted-foreground mb-4"></i>
-            <p className="text-foreground font-medium mb-2">No Resources Available</p>
-            <p className="text-sm text-muted-foreground">
-              Educational resources will be available soon
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <Card className="educational-resources">
+        <CardContent className="p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-foreground">Educational Resources</h3>
+            <Badge className="bg-primary text-primary-foreground">
+              <i className="fas fa-check-circle mr-1"></i>
+              {getTumorDisplayName(tumorType)} Resources
+            </Badge>
+          </div>
+
+          {/* Diagnosis Info Banner */}
+          <div className="mb-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
+            <p className="text-sm text-foreground">
+              <i className="fas fa-info-circle text-primary mr-2"></i>
+              Showing resources specifically for <strong>{getTumorDisplayName(tumorType)}</strong> based on your MRI analysis.
             </p>
           </div>
-        )}
-      </CardContent>
-    </Card>
+
+          {/* Filter Tabs */}
+          <Tabs defaultValue="all" className="mb-4" onValueChange={setActiveTab}>
+            <TabsList className="grid w-full grid-cols-4">
+              <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
+              <TabsTrigger value="videos" className="text-xs">
+                <i className="fas fa-video mr-1 hidden sm:inline"></i>Videos
+              </TabsTrigger>
+              <TabsTrigger value="articles" className="text-xs">
+                <i className="fas fa-book mr-1 hidden sm:inline"></i>Articles
+              </TabsTrigger>
+              <TabsTrigger value="support" className="text-xs">
+                <i className="fas fa-hands-helping mr-1 hidden sm:inline"></i>Support
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          {isLoading ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <i className="fas fa-spinner fa-spin text-2xl mb-2"></i>
+              <p>Loading resources for {getTumorDisplayName(tumorType)}...</p>
+            </div>
+          ) : displayResources && displayResources.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[500px] overflow-y-auto pr-2">
+              {displayResources.map((resource) => {
+                const typeBadge = getResourceTypeBadge(resource.resourceType);
+                return (
+                  <div
+                    key={resource.id}
+                    className="group p-4 border border-border rounded-lg hover:shadow-lg hover:border-primary/50 transition-all cursor-pointer bg-card"
+                    onClick={() => openResource(resource)}
+                  >
+                    {/* Video Thumbnail */}
+                    {resource.resourceType === "video" && resource.thumbnailUrl && (
+                      <div className="relative mb-3 rounded-md overflow-hidden">
+                        <img 
+                          src={resource.thumbnailUrl} 
+                          alt={resource.title}
+                          className="w-full h-32 object-cover"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover:bg-black/50 transition-colors">
+                          <i className="fas fa-play-circle text-white text-4xl"></i>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-start gap-3">
+                      <div className={`p-2.5 rounded-lg ${getCategoryColor(resource.category)} shrink-0`}>
+                        <i className={resource.iconClass || getResourceTypeIcon(resource.resourceType)}></i>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-medium text-foreground line-clamp-2 group-hover:text-primary transition-colors">
+                            {resource.title}
+                          </h4>
+                          {resource.resourceType === "external_link" && (
+                            <i className="fas fa-external-link-alt text-muted-foreground text-xs shrink-0 mt-1"></i>
+                          )}
+                        </div>
+                        
+                        {resource.source && (
+                          <p className="text-xs text-primary font-medium mt-1">
+                            <i className="fas fa-hospital mr-1"></i>
+                            {resource.source}
+                          </p>
+                        )}
+                        
+                        <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
+                          {resource.description}
+                        </p>
+                        
+                        <div className="flex items-center flex-wrap gap-2 mt-2">
+                          <span className={`text-xs px-2 py-0.5 rounded-full text-white ${typeBadge.color}`}>
+                            {typeBadge.label}
+                          </span>
+                          {resource.readingTime && (
+                            <span className="text-xs text-muted-foreground">
+                              <i className="fas fa-clock mr-1"></i>
+                              {resource.readingTime} min
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-8">
+              <i className="fas fa-filter text-4xl text-muted-foreground mb-4"></i>
+              <p className="text-foreground font-medium mb-2">No Resources in This Category</p>
+              <p className="text-sm text-muted-foreground">
+                Try selecting a different filter above
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Resource Detail Modal */}
+      <Dialog open={!!selectedResource} onOpenChange={() => setSelectedResource(null)}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          {selectedResource && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start gap-3">
+                  <div className={`p-3 rounded-lg ${getCategoryColor(selectedResource.category)} shrink-0`}>
+                    <i className={`${selectedResource.iconClass || 'fas fa-info'} text-lg`}></i>
+                  </div>
+                  <div className="flex-1">
+                    <DialogTitle className="text-xl leading-tight">{selectedResource.title}</DialogTitle>
+                    <DialogDescription className="flex items-center flex-wrap gap-2 mt-2">
+                      {selectedResource.source && (
+                        <Badge variant="secondary" className="text-xs">
+                          <i className="fas fa-hospital mr-1"></i>
+                          {selectedResource.source}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className="text-xs capitalize">
+                        {selectedResource.category}
+                      </Badge>
+                      {selectedResource.readingTime && (
+                        <span className="text-xs text-muted-foreground">
+                          <i className="fas fa-clock mr-1"></i>
+                          {selectedResource.readingTime} min
+                        </span>
+                      )}
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+              
+              <div className="mt-4">
+                {/* Video Embed */}
+                {selectedResource.resourceType === "video" && selectedResource.videoUrl && (
+                  <div className="mb-4 rounded-lg overflow-hidden bg-black aspect-video">
+                    <iframe
+                      src={selectedResource.videoUrl}
+                      title={selectedResource.title}
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
+
+                {/* Description */}
+                <p className="text-muted-foreground italic mb-4 text-sm">
+                  {selectedResource.description}
+                </p>
+
+                {/* Content */}
+                <div className="prose prose-sm max-w-none text-foreground">
+                  <div className="whitespace-pre-wrap bg-muted/30 p-4 rounded-lg">
+                    {selectedResource.content}
+                  </div>
+                </div>
+
+                {/* External Link Button */}
+                {selectedResource.externalUrl && (
+                  <div className="mt-4 p-4 bg-primary/5 rounded-lg border border-primary/20">
+                    <p className="text-sm text-muted-foreground mb-3">
+                      <i className="fas fa-info-circle mr-2"></i>
+                      For the complete resource, visit the official source:
+                    </p>
+                    <Button 
+                      onClick={() => window.open(selectedResource.externalUrl!, "_blank", "noopener,noreferrer")}
+                      className="w-full sm:w-auto"
+                    >
+                      <i className="fas fa-external-link-alt mr-2"></i>
+                      Visit {selectedResource.source || "External Resource"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 mt-4 pt-4 border-t">
+                <Button variant="outline" onClick={() => setSelectedResource(null)}>
+                  Close
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

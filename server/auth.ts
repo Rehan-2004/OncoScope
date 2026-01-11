@@ -2,9 +2,11 @@ import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import { Express } from "express";
 import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import { storage } from "./storage";
+import { pool } from "./db";
 import { User } from "@shared/schema";
 
 declare global {
@@ -38,6 +40,9 @@ async function comparePasswords(supplied: string, stored: string) {
 }
 
 export function setupAuth(app: Express): void {
+  // Create PostgreSQL session store if DATABASE_URL is available
+  const PgSession = connectPgSimple(session);
+  
   const sessionSettings: session.SessionOptions = {
     secret: process.env.SESSION_SECRET || "oncoscope-secret-key",
     resave: false,
@@ -48,6 +53,18 @@ export function setupAuth(app: Express): void {
       maxAge: 7 * 24 * 60 * 60 * 1000, // 1 week
     },
   };
+
+  // Use PostgreSQL session store if database is configured
+  if (process.env.DATABASE_URL) {
+    sessionSettings.store = new PgSession({
+      pool,
+      tableName: 'sessions',
+      createTableIfMissing: true,
+    });
+    console.log('[Auth] Using PostgreSQL session store');
+  } else {
+    console.log('[Auth] Using in-memory session store');
+  }
 
   app.use(session(sessionSettings));
   app.use(passport.initialize());

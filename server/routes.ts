@@ -3,8 +3,12 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./auth";
 import { insertPatientSchema, insertMriScanSchema, insertHealthReminderSchema, insertChatMessageSchema } from "@shared/schema";
+import { generateAIResponse, isGeminiConfigured } from "./gemini";
 import multer from "multer";
+import axios from 'axios';
 import path from "path";
+import fs from 'fs';
+import FormData from 'form-data';
 
 // Configure multer for file uploads
 const upload = multer({
@@ -66,11 +70,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.id;
       const patient = await storage.getPatientByUserId(userId);
-      
       if (!patient) {
         return res.status(404).json({ message: "Patient profile not found" });
       }
-
       if (!req.file) {
         return res.status(400).json({ message: "No file uploaded" });
       }
@@ -83,27 +85,72 @@ export async function registerRoutes(app: Express): Promise<Server> {
         scanDate: new Date(),
         analysisComplete: false,
       });
-
       const scan = await storage.createMriScan(scanData);
+  console.log(`Created scan record id=${scan.id}, filePath=${scan.filePath}`);
 
-      // Simulate AI analysis after a delay
-      setTimeout(async () => {
-        try {
-          // Mock AI analysis results
-          const mockResults = generateMockAIAnalysis();
-          await storage.updateMriScan(scan.id, {
-            ...mockResults,
-            analysisComplete: true,
-          });
-        } catch (error) {
-          console.error("Error updating scan analysis:", error);
+      // Call Python AI model service for real prediction
+  const form = new FormData();
+  form.append('file', fs.createReadStream(req.file.path), req.file.originalname);
+
+      try {
+        console.log(`Calling AI service for scan id=${scan.id} at http://127.0.0.1:8000/predict`);
+        const aiRes = await axios.post('http://127.0.0.1:8000/predict', form, {
+          headers: form.getHeaders(),
+          timeout: 30000,
+        });
+        const aiResults = aiRes.data;
+        console.log('AI service response:', aiResults);
+
+        // Map tumor type to proper format with grade
+        let tumorGrade = null;
+        let displayTumorType = aiResults.tumorType;
+        
+        // Handle 'no_tumor' -> 'No Tumor' for display
+        if (displayTumorType === 'no_tumor') {
+          displayTumorType = 'No Tumor';
+          tumorGrade = null; // No grade for normal scans
+        } else {
+          // Capitalize first letter for other tumor types
+          displayTumorType = displayTumorType.charAt(0).toUpperCase() + displayTumorType.slice(1);
+          tumorGrade = 'Grade II'; // Default grade, can be enhanced with model output
         }
-      }, 3000); // 3 second delay to simulate processing
+
+        await storage.updateMriScan(scan.id, {
+          tumorType: displayTumorType,
+          confidence: Math.round(aiResults.confidence * 100), // Convert to percentage
+          tumorGrade: tumorGrade,
+          analysisComplete: true,
+        });
+      } catch (aiErr: any) {
+        // Extract meaningful message from axios error
+        let errMsg = 'AI model service error';
+        if (aiErr?.response?.data) {
+          try {
+            errMsg = typeof aiErr.response.data === 'string' ? aiErr.response.data : JSON.stringify(aiErr.response.data);
+          } catch (e) {
+            errMsg = String(aiErr.response.data);
+          }
+        } else if (aiErr?.message) {
+          errMsg = aiErr.message;
+        }
+        console.error('AI model service error for scan', scan.id, errMsg);
+        // Mark analysis complete
+        await storage.updateMriScan(scan.id, {
+          analysisComplete: true,
+        });
+        return res.status(502).json({ message: `Failed to analyze scan: ${errMsg}` });
+      }
 
       res.json(scan);
     } catch (error) {
+      // Log full error for debugging
       console.error("Error uploading MRI scan:", error);
-      res.status(500).json({ message: "Failed to upload MRI scan" });
+      if (error && (error as any).stack) {
+        console.error((error as any).stack);
+      }
+      const msg = (error && (error as any).message) ? (error as any).message : 'Failed to upload MRI scan';
+      // Return the message to the client (useful for debugging). In production, avoid returning raw error details.
+      res.status(500).json({ message: msg });
     }
   });
 
@@ -205,6 +252,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { message } = req.body;
+      console.log(`[Chat] Received message from patient ${patient.id}: "${message}"`);
 
       // Save patient message
       const patientMessage = await storage.createChatMessage({
@@ -213,8 +261,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isFromPatient: true,
       });
 
-      // Generate AI response
-      const aiResponse = await generateAIResponse(message, patient.id);
+      // Get latest MRI scan for context
+      const latestScan = await storage.getMriScansByPatientId(patient.id).then((scans: any[]) => 
+        scans.length > 0 ? scans[scans.length - 1] : null
+      );
+
+      // Build patient context for Gemini
+      const patientContext = {
+        tumorType: latestScan?.tumorType || null,
+        diagnosis: patient.diagnosisHistory?.[0]?.diagnosis || null,
+        age: patient.age || undefined,
+      };
+
+      console.log(`[Chat] Patient context being sent to Gemini:`, JSON.stringify(patientContext));
+
+      // Generate AI response using Gemini
+      console.log(`[Chat] Generating AI response with Gemini API...`);
+      const aiResponse = await generateAIResponse(message, patient.id, patientContext);
+      console.log(`[Chat] AI response generated (length: ${aiResponse.length}): "${aiResponse.substring(0, 150)}..."`);
+      
       const aiMessage = await storage.createChatMessage({
         patientId: patient.id,
         message: aiResponse,
@@ -235,6 +300,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(resources);
     } catch (error) {
       console.error("Error fetching educational resources:", error);
+      res.status(500).json({ message: "Failed to fetch educational resources" });
+    }
+  });
+
+  // Educational resources by category
+  app.get('/api/educational-resources/category/:category', async (req, res) => {
+    try {
+      const { category } = req.params;
+      const resources = await storage.getEducationalResourcesByCategory(category);
+      res.json(resources);
+    } catch (error) {
+      console.error("Error fetching educational resources by category:", error);
+      res.status(500).json({ message: "Failed to fetch educational resources" });
+    }
+  });
+
+  // Educational resources personalized for user's diagnosis
+  app.get('/api/educational-resources/personalized', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.id;
+      const patient = await storage.getPatientByUserId(userId);
+      
+      if (!patient) {
+        // If no patient profile, return general resources
+        const resources = await storage.getEducationalResources();
+        return res.json(resources);
+      }
+
+      // Get the patient's latest MRI scan to determine tumor type
+      const scans = await storage.getMriScansByPatientId(patient.id);
+      const latestScan = scans.find(s => s.tumorType);
+      
+      if (latestScan && latestScan.tumorType) {
+        // Get resources tailored to their diagnosis
+        const resources = await storage.getEducationalResourcesForDiagnosis(latestScan.tumorType);
+        res.json(resources);
+      } else {
+        // No diagnosis yet, return general resources
+        const resources = await storage.getEducationalResources();
+        res.json(resources);
+      }
+    } catch (error) {
+      console.error("Error fetching personalized educational resources:", error);
       res.status(500).json({ message: "Failed to fetch educational resources" });
     }
   });
@@ -289,6 +397,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // AI health-check route: verifies the Python AI service is reachable and returns its status.
+  app.get('/api/ai/health', async (_req, res) => {
+    try {
+      const aiRes = await axios.get('http://127.0.0.1:8000/', { timeout: 2000 });
+      return res.json({ ok: true, upstream: aiRes.data });
+    } catch (err: any) {
+      console.error('AI health check failed:', err?.message || err);
+      return res.status(502).json({ ok: false, error: err?.message || 'AI service unreachable' });
+    }
+  });
+
+  // Serve uploaded files for download
+  app.get('/api/uploads/:filename', isAuthenticated, async (req, res) => {
+    try {
+      const { filename } = req.params;
+      const filePath = path.join(process.cwd(), 'uploads', filename);
+      
+      // Security check: ensure the path is within uploads directory
+      const resolvedPath = path.resolve(filePath);
+      const uploadsDir = path.resolve(process.cwd(), 'uploads');
+      
+      if (!resolvedPath.startsWith(uploadsDir)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      // Check if file exists
+      if (!fs.existsSync(resolvedPath)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      res.download(resolvedPath);
+    } catch (error) {
+      console.error("Error downloading file:", error);
+      res.status(500).json({ message: "Failed to download file" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
@@ -309,55 +454,6 @@ function generateMockAIAnalysis() {
     tumorSize,
     confidence,
   };
-}
-
-async function generateAIResponse(message: string, patientId: string): Promise<string> {
-  const lowerMessage = message.toLowerCase();
-  
-  // Get patient's scan history for contextual responses
-  const scans = await storage.getMriScansByPatientId(patientId);
-  const latestScan = scans[0];
-
-  // Contextual responses based on message content and patient data
-  if (lowerMessage.includes('diagnosis') || lowerMessage.includes('explain')) {
-    if (latestScan?.tumorType && latestScan?.tumorGrade) {
-      return `Based on your latest scan, you have been diagnosed with a ${latestScan.tumorGrade} ${latestScan.tumorType}. This means the tumor is ${getGradeExplanation(latestScan.tumorGrade)}. Your medical team has chosen the best treatment approach for your specific case. Would you like me to explain more about your treatment options?`;
-    }
-    return "I'd be happy to explain your diagnosis. Your medical team will provide detailed information about your specific condition. Each patient's case is unique, and your treatment plan is tailored specifically for you. What specific aspect would you like to understand better?";
-  }
-
-  if (lowerMessage.includes('anxious') || lowerMessage.includes('worried') || lowerMessage.includes('scared')) {
-    return "It's completely natural to feel anxious about your health journey. Many patients experience these feelings, and you're not alone. Your medical team is here to support you every step of the way. Have you tried any relaxation techniques? I can suggest some breathing exercises that many patients find helpful.";
-  }
-
-  if (lowerMessage.includes('scan') || lowerMessage.includes('mri')) {
-    if (scans.length > 1) {
-      return `Looking at your scan history, you've made progress in your treatment journey. Your medical team monitors these scans carefully to track your response to treatment. The scan process itself is completely painless - you'll lie still while the machine takes detailed pictures. Is there anything specific about the scan process you'd like to know?`;
-    }
-    return "MRI scans are an important tool that help your medical team see detailed images of your brain. The process is completely painless and safe. You'll lie on a table that slides into the scanner, and it will take pictures from different angles. The machine can be a bit loud, but you'll be given ear protection. What would you like to know about your upcoming scan?";
-  }
-
-  if (lowerMessage.includes('side effect') || lowerMessage.includes('symptom')) {
-    return "Side effects can vary from person to person and depend on your specific treatment. Common ones might include fatigue, nausea, or headaches. It's important to communicate any symptoms you're experiencing with your medical team - they can often help manage these effectively. Are you experiencing any specific symptoms you'd like to discuss?";
-  }
-
-  if (lowerMessage.includes('diet') || lowerMessage.includes('food') || lowerMessage.includes('nutrition')) {
-    return "Good nutrition is an important part of your treatment and recovery. Focus on eating a balanced diet with plenty of fruits, vegetables, lean proteins, and whole grains. Stay hydrated and try to eat smaller, more frequent meals if you're experiencing nausea. Your medical team may also recommend specific dietary guidelines. Would you like some specific meal suggestions?";
-  }
-
-  if (lowerMessage.includes('exercise') || lowerMessage.includes('activity')) {
-    return "Staying active during treatment can help with energy levels and overall well-being, but it's important to follow your medical team's guidance. Light activities like walking, gentle stretching, or yoga are often beneficial. Always check with your doctor before starting any new exercise routine. How are you feeling energy-wise today?";
-  }
-
-  if (lowerMessage.includes('progress') || lowerMessage.includes('better') || lowerMessage.includes('improving')) {
-    if (scans.length >= 2) {
-      return "Your scan history shows that your medical team is carefully monitoring your progress. Each scan provides valuable information about how you're responding to treatment. Progress in medical treatment often happens gradually, and your team will discuss any changes they observe. Stay positive and continue following your treatment plan!";
-    }
-    return "Progress in treatment can take time, and everyone's journey is different. Your medical team will monitor your response carefully and adjust your treatment as needed. The most important thing is to follow your treatment plan and communicate openly with your healthcare providers. How are you feeling overall?";
-  }
-
-  // Default supportive response
-  return "I'm here to support you through your health journey. Every question and concern you have is important. Your medical team is dedicated to providing you with the best care possible. Remember that you're stronger than you know, and many people are here to support you. Is there anything specific I can help you with today?";
 }
 
 function getGradeExplanation(grade: string): string {

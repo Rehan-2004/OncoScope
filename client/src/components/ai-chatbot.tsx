@@ -67,84 +67,124 @@ export default function AiChatbot() {
   };
 
   return (
-    <Card>
-      <div className="p-4 border-b border-border">
+    <Card className="border-0 shadow-lg overflow-hidden">
+      {/* Header */}
+      <div className="p-4 gradient-primary">
         <div className="flex items-center space-x-3">
-          <div className="w-8 h-8 bg-secondary rounded-full flex items-center justify-center">
-            <i className="fas fa-robot text-secondary-foreground text-xs"></i>
+          <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
+            <i className="fas fa-robot text-white"></i>
           </div>
-          <div>
-            <h3 className="font-semibold text-foreground">Health Assistant</h3>
-            <p className="text-xs text-green-600">Online</p>
+          <div className="flex-1">
+            <h3 className="font-semibold text-white">AI Health Assistant</h3>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+              <p className="text-xs text-white/80">Online • Powered by AI</p>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="h-64 p-4 overflow-y-auto space-y-4" data-testid="chat-messages">
+      {/* Messages */}
+      <div className="h-72 p-4 overflow-y-auto space-y-4 bg-gradient-to-b from-muted/30 to-background" data-testid="chat-messages">
         {isLoading ? (
-          <div className="text-center text-muted-foreground">Loading messages...</div>
+          <div className="flex items-center justify-center h-full">
+            <div className="text-center">
+              <div className="flex justify-center gap-1 mb-2">
+                <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+                <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+                <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+              </div>
+              <p className="text-sm text-muted-foreground">Loading messages...</p>
+            </div>
+          </div>
         ) : messages && messages.length > 0 ? (
-          messages.map((message) => (
+          messages.map((message, index) => (
             <div
               key={message.id}
-              className={`flex items-start space-x-3 ${
-                message.isFromPatient ? "flex-row-reverse space-x-reverse" : ""
+              className={`flex items-end gap-2 fade-in-up ${
+                message.isFromPatient ? "flex-row-reverse" : ""
               }`}
+              style={{ animationDelay: `${index * 50}ms` }}
               data-testid={`message-${message.id}`}
             >
-              <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0">
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                message.isFromPatient 
+                  ? "gradient-primary" 
+                  : "bg-secondary"
+              }`}>
                 {message.isFromPatient ? (
-                  <div className="w-6 h-6 bg-primary rounded-full flex items-center justify-center">
-                    <span className="text-primary-foreground text-xs font-medium">U</span>
-                  </div>
+                  <span className="text-white text-xs font-semibold">You</span>
                 ) : (
-                  <div className="w-6 h-6 bg-secondary rounded-full flex items-center justify-center">
-                    <i className="fas fa-robot text-secondary-foreground text-xs"></i>
-                  </div>
+                  <i className="fas fa-robot text-white text-xs"></i>
                 )}
               </div>
-              <div className={`flex-1 ${message.isFromPatient ? "text-right" : ""}`}>
-                <p
-                  className={`text-sm text-foreground ${
+              <div className={`max-w-[80%] ${message.isFromPatient ? "text-right" : ""}`}>
+                <div
+                  className={`px-4 py-2.5 rounded-2xl text-sm ${
                     message.isFromPatient
-                      ? "bg-primary/10 rounded-lg p-2 inline-block"
-                      : ""
+                      ? "gradient-primary text-white rounded-br-md"
+                      : "bg-card border border-border rounded-bl-md shadow-sm"
                   }`}
                   data-testid={`message-content-${message.id}`}
                 >
                   {message.message}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1" data-testid={`message-time-${message.id}`}>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 px-1" data-testid={`message-time-${message.id}`}>
                   {formatTime(message.createdAt)}
                 </p>
               </div>
             </div>
           ))
         ) : (
-          <div className="text-center text-muted-foreground">
-            <div className="w-12 h-12 bg-secondary rounded-full flex items-center justify-center mx-auto mb-4">
-              <i className="fas fa-robot text-secondary-foreground"></i>
+          <div className="flex flex-col items-center justify-center h-full text-center">
+            <div className="w-16 h-16 gradient-primary rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <i className="fas fa-robot text-white text-xl"></i>
             </div>
-            <p className="font-medium mb-2">Welcome to your Health Assistant!</p>
-            <p className="text-sm">Ask me anything about your diagnosis, treatment, or general health questions.</p>
+            <p className="font-semibold text-foreground mb-1">Hello! I'm your Health Assistant</p>
+            <p className="text-sm text-muted-foreground max-w-[200px]">
+              Ask me anything about your diagnosis, treatment, or general health questions.
+            </p>
           </div>
         )}
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="p-4 border-t border-border">
-        <form onSubmit={handleSendMessage} className="flex space-x-2">
+      {/* Quick Questions */}
+      <div className="px-4 py-2 border-t border-border bg-muted/30">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { text: "Explain my diagnosis", icon: "fas fa-stethoscope" },
+            { text: "Side effects help", icon: "fas fa-pills" },
+            { text: "Lifestyle tips", icon: "fas fa-heart" }
+          ].map((item, index) => (
+            <button
+              key={index}
+              onClick={() => handleQuickQuestion(item.text === "Explain my diagnosis" ? "Explain my diagnosis" : item.text === "Side effects help" ? "What are common side effects?" : "Give me lifestyle tips")}
+              className="inline-flex items-center gap-1.5 text-xs bg-card text-muted-foreground px-3 py-1.5 rounded-full border border-border hover:border-primary hover:text-primary hover:bg-primary/5 transition-all"
+              disabled={sendMessageMutation.isPending}
+            >
+              <i className={item.icon}></i>
+              {item.text}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Input */}
+      <div className="p-4 border-t border-border bg-card">
+        <form onSubmit={handleSendMessage} className="flex gap-2">
           <Input
             value={inputMessage}
             onChange={(e) => setInputMessage(e.target.value)}
-            placeholder="Ask me anything about your health..."
-            className="flex-1"
+            placeholder="Type your health question..."
+            className="flex-1 rounded-xl border-2 focus:border-primary transition-colors"
             disabled={sendMessageMutation.isPending}
             data-testid="input-chat-message"
           />
           <Button
             type="submit"
             disabled={!inputMessage.trim() || sendMessageMutation.isPending}
+            className="gradient-primary rounded-xl px-4 shadow-md hover:shadow-lg transition-all"
             data-testid="button-send-message"
           >
             {sendMessageMutation.isPending ? (
@@ -154,33 +194,6 @@ export default function AiChatbot() {
             )}
           </Button>
         </form>
-
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            onClick={() => handleQuickQuestion("Explain my diagnosis")}
-            className="text-xs bg-muted text-muted-foreground px-2 py-1 rounded hover:bg-muted/80"
-            disabled={sendMessageMutation.isPending}
-            data-testid="button-quick-diagnosis"
-          >
-            Explain my diagnosis
-          </button>
-          <button
-            onClick={() => handleQuickQuestion("What are common side effects?")}
-            className="text-xs bg-muted text-muted-foreground px-2 py-1 rounded hover:bg-muted/80"
-            disabled={sendMessageMutation.isPending}
-            data-testid="button-quick-side-effects"
-          >
-            Side effects help
-          </button>
-          <button
-            onClick={() => handleQuickQuestion("Give me lifestyle tips")}
-            className="text-xs bg-muted text-muted-foreground px-2 py-1 rounded hover:bg-muted/80"
-            disabled={sendMessageMutation.isPending}
-            data-testid="button-quick-lifestyle"
-          >
-            Lifestyle tips
-          </button>
-        </div>
       </div>
     </Card>
   );

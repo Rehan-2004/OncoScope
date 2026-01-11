@@ -26,20 +26,31 @@ function Router() {
     );
   }
 
+  // Not authenticated - show login page
+  if (!isAuthenticated) {
+    return (
+      <Switch>
+        <Route path="/" component={Auth} />
+        <Route component={Auth} />
+      </Switch>
+    );
+  }
+
+  // Authenticated but no patient profile - show onboarding
+  if (!(user as any)?.hasPatientProfile) {
+    return (
+      <Switch>
+        <Route path="/" component={Onboarding} />
+        <Route component={Onboarding} />
+      </Switch>
+    );
+  }
+
+  // Authenticated with patient profile - show dashboard
   return (
     <Switch>
-      {!isAuthenticated ? (
-        <Route path="/" component={Auth} />
-      ) : (
-        <>
-          {!(user as any)?.hasPatientProfile ? (
-            <Route path="/" component={Onboarding} />
-          ) : (
-            <Route path="/" component={Dashboard} />
-          )}
-        </>
-      )}
-      <Route component={NotFound} />
+      <Route path="/" component={Dashboard} />
+      <Route component={Dashboard} />
     </Switch>
   );
 }

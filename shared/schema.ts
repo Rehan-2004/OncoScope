@@ -92,9 +92,14 @@ export const educationalResources = pgTable("educational_resources", {
   title: text("title").notNull(),
   description: text("description"),
   content: text("content").notNull(),
-  category: varchar("category").notNull(), // "understanding", "nutrition", "exercise", "myths"
+  category: varchar("category").notNull(), // tumor type: "glioma", "meningioma", "pituitary", or general: "support", "treatment"
+  resourceType: varchar("resource_type").default("article"), // "article", "video", "external_link", "support_group"
+  videoUrl: text("video_url"), // YouTube or other video embed URL
+  externalUrl: text("external_url"), // Link to external medical resources
+  source: varchar("source"), // e.g., "Mayo Clinic", "NIH", "ABTA"
   readingTime: integer("reading_time"), // in minutes
   iconClass: varchar("icon_class"), // Font Awesome icon class
+  thumbnailUrl: text("thumbnail_url"), // Thumbnail image for videos
   createdAt: timestamp("created_at").defaultNow(),
 });
 
