@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface EducationalResource {
   id: string;
@@ -34,9 +35,10 @@ interface PersonalizedResourcesResponse {
   hasDiagnosis: boolean;
 }
 
-export default function EducationalResources() {
+export default function EducationalResources({ selectedDiagnosis }: { selectedDiagnosis?: string | null }) {
   const [selectedResource, setSelectedResource] = useState<EducationalResource | null>(null);
   const [activeTab, setActiveTab] = useState("all");
+  const [selectedTumorType, setSelectedTumorType] = useState<string | null>(null);
   
   // Get the user's latest MRI scan to check for diagnosis
   const { data: scans } = useQuery<MriScan[]>({
@@ -46,17 +48,19 @@ export default function EducationalResources() {
 
   // Find the latest diagnosed scan
   const diagnosedScan = scans?.find(s => s.tumorType && s.analysisComplete);
-  const tumorType = diagnosedScan?.tumorType?.toLowerCase();
+  const defaultTumorType = diagnosedScan?.tumorType?.toLowerCase();
+  
+  // Use selectedDiagnosis (from parent) first, then local selection, then default diagnosed one
+  const tumorType = (selectedDiagnosis && selectedDiagnosis.toLowerCase()) || selectedTumorType || defaultTumorType;
 
-  // Get personalized resources based on diagnosis
-  const { data: resources, isLoading } = useQuery<EducationalResource[]>({
-    queryKey: ["/api/educational-resources/personalized"],
+  // Get ALL resources (we'll filter on frontend)
+  const { data: allResources, isLoading } = useQuery<EducationalResource[]>({
+    queryKey: ["/api/educational-resources"],
     retry: false,
-    enabled: !!diagnosedScan, // Only fetch when there's a diagnosis
   });
 
-  // Filter resources to only show the detected tumor type + support resources
-  const filteredByDiagnosis = resources?.filter(r => {
+  // Filter resources to only show the selected tumor type + support resources
+  const filteredByDiagnosis = allResources?.filter(r => {
     const category = r.category.toLowerCase();
     // Show resources matching the tumor type or general support/treatment resources
     return category === tumorType || category === "support" || category === "treatment";
@@ -111,6 +115,7 @@ export default function EducationalResources() {
       case "glioma": return "Glioma";
       case "meningioma": return "Meningioma";
       case "pituitary": return "Pituitary Tumor";
+      case "notumor": return "No Tumor Detected";
       default: return type;
     }
   };
@@ -131,23 +136,39 @@ export default function EducationalResources() {
     }
   };
 
-  // Show prompt to upload MRI if no diagnosis
-  if (!diagnosedScan) {
+  // Show prompt to upload MRI if no diagnosis, but still allow browsing
+  if (!diagnosedScan && !selectedTumorType) {
     return (
       <Card className="educational-resources">
         <CardContent className="p-6">
-          <h3 className="text-lg font-semibold text-foreground mb-4">Educational Resources</h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-foreground">Educational Resources</h3>
+            <Select 
+              value={selectedTumorType || ""} 
+              onValueChange={(value) => setSelectedTumorType(value)}
+            >
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Browse by type..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="glioma">Glioma</SelectItem>
+                <SelectItem value="meningioma">Meningioma</SelectItem>
+                <SelectItem value="pituitary">Pituitary</SelectItem>
+                <SelectItem value="notumor">No Tumor</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="text-center py-8 bg-muted/30 rounded-lg border-2 border-dashed border-muted-foreground/20">
             <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
               <i className="fas fa-brain text-primary text-2xl"></i>
             </div>
             <h4 className="font-medium text-foreground mb-2">Upload Your MRI Scan First</h4>
             <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-4">
-              Once your MRI scan is analyzed and a diagnosis is made, we'll provide personalized educational resources specifically for your condition.
+              Once your MRI scan is analyzed, we'll show personalized resources. Or use the dropdown above to browse resources by tumor type.
             </p>
             <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-              <i className="fas fa-lock"></i>
-              <span>Resources are tailored to your specific diagnosis</span>
+              <i className="fas fa-search"></i>
+              <span>Select a tumor type above to browse resources</span>
             </div>
           </div>
         </CardContent>
@@ -161,26 +182,59 @@ export default function EducationalResources() {
         <CardContent className="p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-foreground">Educational Resources</h3>
-            <Badge className="bg-primary text-primary-foreground">
-              <i className="fas fa-check-circle mr-1"></i>
-              {getTumorDisplayName(tumorType)} Resources
-            </Badge>
+            <Select 
+              value={tumorType || "glioma"} 
+              onValueChange={(value) => setSelectedTumorType(value)}
+            >
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Select type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="glioma">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                    Glioma
+                  </span>
+                </SelectItem>
+                <SelectItem value="meningioma">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-purple-500"></span>
+                    Meningioma
+                  </span>
+                </SelectItem>
+                <SelectItem value="pituitary">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-teal-500"></span>
+                    Pituitary
+                  </span>
+                </SelectItem>
+                <SelectItem value="notumor">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                    No Tumor
+                  </span>
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Diagnosis Info Banner */}
           <div className="mb-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
             <p className="text-sm text-foreground">
               <i className="fas fa-info-circle text-primary mr-2"></i>
-              Showing resources specifically for <strong>{getTumorDisplayName(tumorType)}</strong> based on your MRI analysis.
+              {defaultTumorType && tumorType === defaultTumorType ? (
+                <>Showing resources for <strong>{getTumorDisplayName(tumorType)}</strong> (your diagnosis)</>
+              ) : (
+                <>Browsing resources for <strong>{getTumorDisplayName(tumorType)}</strong></>
+              )}
             </p>
           </div>
 
           {/* Filter Tabs */}
           <Tabs defaultValue="all" className="mb-4" onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
-              <TabsTrigger value="videos" className="text-xs">
-                <i className="fas fa-video mr-1 hidden sm:inline"></i>Videos
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="all" className="text-xs">
+                <i className="fas fa-th-large mr-1 hidden sm:inline"></i>All
               </TabsTrigger>
               <TabsTrigger value="articles" className="text-xs">
                 <i className="fas fa-book mr-1 hidden sm:inline"></i>Articles

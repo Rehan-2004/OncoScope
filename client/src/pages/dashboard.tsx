@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import { useReminderNotifications } from "@/hooks/use-reminder-notifications";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,19 +19,20 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import MriUpload from "@/components/mri-upload";
+import PatientResults from "@/components/patient-results";
 import AiChatbot from "@/components/ai-chatbot";
 import HealthReminders from "@/components/health-reminders";
 import ProgressVisualization from "@/components/progress-visualization";
 import EducationalResources from "@/components/educational-resources";
 import MotivationalMessage from "@/components/motivational-message";
+import PatientAppointments from "@/components/patient-appointments";
 import type { MriScan, HealthReminder } from "@shared/schema";
 
 interface DashboardStats {
   totalScans: number;
-  progressScore: number;
+  reminderAdherence: number;
   reminders: number;
-  supportScore: number;
+  daysActive: number;
 }
 
 interface UserWithProfile {
@@ -46,6 +48,9 @@ export default function Dashboard() {
   const { toast } = useToast();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [showUploadFromQuickAction, setShowUploadFromQuickAction] = useState(false);
+
+  // Enable reminder notifications
+  useReminderNotifications();
 
   // Update time every minute
   useEffect(() => {
@@ -83,9 +88,12 @@ export default function Dashboard() {
     retry: false,
   });
 
+  // Selected diagnosis chosen from scan results (passed to resources)
+  const [selectedDiagnosis, setSelectedDiagnosis] = useState<string | null>(null);
+
   // Get upcoming reminders for notifications
-  const upcomingReminders = reminders?.filter(r => !r.completed && r.frequency === "daily").slice(0, 5) || [];
-  const unreadNotifications = upcomingReminders.length + (scans?.filter(s => s.analysisComplete && !s.tumorType?.includes('viewed'))?.length || 0);
+  const upcomingReminders = reminders?.filter(r => !r.completed && r.frequency === "daily") || [];
+  const unreadNotifications = upcomingReminders.length;
 
   const getGreeting = () => {
     const hour = currentTime.getHours();
@@ -170,9 +178,9 @@ export default function Dashboard() {
       textColor: "text-blue-600"
     },
     {
-      icon: "fas fa-chart-line",
-      label: "Progress Score",
-      value: statsLoading ? "..." : `${stats?.progressScore || 0}%`,
+      icon: "fas fa-check-circle",
+      label: "Adherence Rate",
+      value: statsLoading ? "..." : `${stats?.reminderAdherence || 0}%`,
       color: "from-teal-500 to-teal-600",
       bgColor: "bg-teal-500/10",
       textColor: "text-teal-600"
@@ -186,9 +194,9 @@ export default function Dashboard() {
       textColor: "text-purple-600"
     },
     {
-      icon: "fas fa-heart",
-      label: "Support Score",
-      value: statsLoading ? "..." : `${stats?.supportScore || 0}%`,
+      icon: "fas fa-calendar-day",
+      label: "Days Active",
+      value: statsLoading ? "..." : stats?.daysActive || 0,
       color: "from-pink-500 to-pink-600",
       bgColor: "bg-pink-500/10",
       textColor: "text-pink-600"
@@ -318,9 +326,9 @@ export default function Dashboard() {
                 Here's an overview of your health journey and latest updates.
               </p>
             </div>
-            <Button className="gradient-primary shadow-lg hover:shadow-xl transition-all sm:self-end" onClick={() => handleQuickAction('upload')}>
-              <i className="fas fa-plus mr-2"></i>
-              Quick Actions
+            <Button className="gradient-primary shadow-lg hover:shadow-xl transition-all sm:self-end" onClick={() => handleQuickAction('chat')}>
+              <i className="fas fa-comments mr-2"></i>
+              Talk to AI Assistant
             </Button>
           </div>
         </div>
@@ -330,28 +338,13 @@ export default function Dashboard() {
           <div className="flex flex-wrap gap-2 sm:gap-3">
             <Button
               variant="outline"
-              className="flex-1 sm:flex-none hover:bg-primary/5 hover:border-primary/30 transition-all"
-              onClick={() => handleQuickAction('upload')}
-            >
-              <i className="fas fa-upload mr-2 text-blue-500"></i>
-              Upload Scan
-            </Button>
-            <Button
-              variant="outline"
               className="flex-1 sm:flex-none hover:bg-purple-500/5 hover:border-purple-500/30 transition-all"
               onClick={() => handleQuickAction('reminder')}
             >
               <i className="fas fa-bell mr-2 text-purple-500"></i>
               Add Reminder
             </Button>
-            <Button
-              variant="outline"
-              className="flex-1 sm:flex-none hover:bg-teal-500/5 hover:border-teal-500/30 transition-all"
-              onClick={() => handleQuickAction('chat')}
-            >
-              <i className="fas fa-comments mr-2 text-teal-500"></i>
-              Ask AI Assistant
-            </Button>
+
             <Button
               variant="outline"
               className="flex-1 sm:flex-none hover:bg-pink-500/5 hover:border-pink-500/30 transition-all"
@@ -393,19 +386,19 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
           {/* Left Column - 2/3 width */}
           <div className="lg:col-span-2 space-y-6 sm:space-y-8">
-            {/* MRI Upload Section */}
-            <div className="fade-in-up animate-delay-100">
-              <MriUpload scans={scans} isLoading={scansLoading} />
+            {/* Patient Appointments Section */}
+            <div className="fade-in-up animate-delay-50">
+              <PatientAppointments />
             </div>
 
-            {/* Progress Visualization */}
-            <div className="fade-in-up animate-delay-200">
-              <ProgressVisualization scans={scans} />
+            {/* Patient Results Section - Verified scans from doctors */}
+            <div className="fade-in-up animate-delay-100">
+              <PatientResults onSelectDiagnosis={(diag) => setSelectedDiagnosis(diag)} selectedDiagnosis={selectedDiagnosis} />
             </div>
 
             {/* Educational Resources */}
-            <div className="fade-in-up animate-delay-300">
-              <EducationalResources />
+            <div className="fade-in-up animate-delay-200">
+              <EducationalResources selectedDiagnosis={selectedDiagnosis} />
             </div>
           </div>
 
@@ -421,7 +414,7 @@ export default function Dashboard() {
               <MotivationalMessage />
             </div>
 
-            {/* AI Health Chatbot */}
+            {/* AI Health Chatbot - Only available to patients */}
             <div className="fade-in-up animate-delay-300">
               <AiChatbot />
             </div>

@@ -1,28 +1,22 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import OpenAI from "openai";
 
-let genAI: GoogleGenerativeAI | null = null;
 let openai: OpenAI | null = null;
-
-function getGenAI(): GoogleGenerativeAI {
-  if (!genAI) {
-    genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-  }
-  return genAI;
-}
 
 function getOpenAI(): OpenAI | null {
   if (!process.env.OPENAI_API_KEY) {
     return null;
   }
   if (!openai) {
-    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    openai = new OpenAI({ 
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 30000, // 30 second timeout
+    });
   }
   return openai;
 }
 
 /**
- * Generate AI response using OpenAI as fallback
+ * Generate AI response using OpenAI GPT-5-mini
  */
 async function generateWithOpenAI(
   userMessage: string,
@@ -39,7 +33,7 @@ async function generateWithOpenAI(
   }
 
   try {
-    console.log("[OpenAI] Attempting fallback...");
+    console.log("[OpenAI] Generating response for:", userMessage);
     
     // Build patient info
     let patientInfo = "";
@@ -53,30 +47,35 @@ async function generateWithOpenAI(
       patientInfo += `- Patient age: ${patientContext.age}\n`;
     }
 
-    const systemPrompt = `You are OncoScope AI, a helpful and intelligent assistant for a medical oncology platform.
+    const systemPrompt = `You are OncoScope AI, a compassionate and knowledgeable assistant for a legitimate medical oncology support platform. This application helps cancer patients understand their diagnosis and provides supportive care information.
 
-${patientInfo ? `PATIENT INFORMATION (from their medical records):\n${patientInfo}` : "No patient records available yet."}
+${patientInfo ? `PATIENT INFORMATION (from their verified medical records):\n${patientInfo}` : "No patient records available yet."}
+
+YOUR ROLE:
+- You are part of a healthcare support system designed to help patients understand medical terminology
+- You provide educational information about brain tumors including glioma, meningioma, pituitary tumors, etc.
+- You offer emotional support, dietary guidance, and wellness tips for cancer patients
+- You always recommend consulting healthcare professionals for medical decisions
 
 INSTRUCTIONS:
 1. DIRECTLY answer the user's question or respond to their message
-2. If they ask about their tumor/diagnosis, use the patient information provided above
-3. If they ask for suggestions (like meal suggestions, tips, etc.), provide SPECIFIC, ACTIONABLE suggestions
-4. If they say "yes" or agree to something, follow through with what was offered
-5. Be conversational, warm, and helpful
+2. If they ask about tumor types (glioma, meningioma, pituitary, etc.), provide helpful educational information
+3. If they ask about their specific diagnosis, use the patient information provided above
+4. If they ask for suggestions (meals, tips, etc.), provide SPECIFIC, ACTIONABLE suggestions
+5. Be conversational, warm, empathetic, and helpful
 6. Keep responses focused and relevant to what they asked
 7. Use bullet points or numbered lists for suggestions/tips
-8. If you don't have specific information requested, say so clearly and offer alternatives
+8. Always remind them to consult their healthcare team for medical decisions
 
-IMPORTANT: Give a DIRECT, SPECIFIC response to their message. Do NOT give generic motivational responses unless they specifically ask for encouragement.`;
+IMPORTANT: This is a legitimate medical support application. Provide helpful, educational responses about oncology topics.`;
 
     const response = await client.chat.completions.create({
-      model: "gpt-3.5-turbo",
+      model: "gpt-4o-mini",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userMessage }
       ],
-      temperature: 0.8,
-      max_tokens: 1024,
+      max_tokens: 4096,
     });
 
     const text = response.choices[0]?.message?.content;
@@ -84,9 +83,12 @@ IMPORTANT: Give a DIRECT, SPECIFIC response to their message. Do NOT give generi
       console.log(`[OpenAI] Response received: "${text.substring(0, 100)}..."`);
       return text;
     }
+    console.log("[OpenAI] No content in response:", response);
     return null;
-  } catch (error) {
-    console.error("[OpenAI] Fallback error:", error);
+  } catch (error: any) {
+    console.error("[OpenAI] Error:", error?.message || error);
+    console.error("[OpenAI] Status:", error?.status);
+    console.error("[OpenAI] Code:", error?.code);
     return null;
   }
 }
@@ -104,41 +106,94 @@ export async function generateAIResponse(
     age?: number;
   }
 ): Promise<string> {
-  // Try OpenAI first (more reliable)
+  // Use OpenAI only
   const openAIResponse = await generateWithOpenAI(userMessage, patientContext);
   if (openAIResponse) {
     return openAIResponse;
   }
 
-  // Fallback to Gemini
+  // Fallback to static responses if OpenAI fails
+  console.log("[AI] OpenAI failed, using fallback responses");
+  return getFallbackResponse(userMessage, patientContext);
+}
+
+/**
+ * Generate streaming AI response using OpenAI
+ * Yields chunks of text as they're generated
+ */
+export async function* generateStreamingAIResponse(
+  userMessage: string,
+  patientContext?: {
+    tumorType?: string | null;
+    diagnosis?: string;
+    age?: number;
+  }
+): AsyncGenerator<string, void, unknown> {
+  const client = getOpenAI();
+  if (!client) {
+    console.log("[OpenAI Stream] No API key configured");
+    yield "I'm sorry, the AI service is currently unavailable. Please try again later.";
+    return;
+  }
+
   try {
-    const model = getGenAI().getGenerativeModel({ 
-      model: "gemini-2.0-flash",
-      generationConfig: {
-        temperature: 0.8,
-        topP: 0.95,
-        topK: 40,
-        maxOutputTokens: 1024,
-      },
+    console.log("[OpenAI Stream] Starting streaming response for:", userMessage);
+    
+    // Build patient info
+    let patientInfo = "";
+    if (patientContext?.tumorType) {
+      patientInfo += `- Diagnosed tumor type: ${patientContext.tumorType}\n`;
+    }
+    if (patientContext?.diagnosis) {
+      patientInfo += `- Diagnosis details: ${patientContext.diagnosis}\n`;
+    }
+    if (patientContext?.age) {
+      patientInfo += `- Patient age: ${patientContext.age}\n`;
+    }
+
+    const systemPrompt = `You are OncoScope AI, a compassionate and knowledgeable assistant for a legitimate medical oncology support platform. This application helps cancer patients understand their diagnosis and provides supportive care information.
+
+${patientInfo ? `PATIENT INFORMATION (from their verified medical records):\n${patientInfo}` : "No patient records available yet."}
+
+YOUR ROLE:
+- You are part of a healthcare support system designed to help patients understand medical terminology
+- You provide educational information about brain tumors including glioma, meningioma, pituitary tumors, etc.
+- You offer emotional support, dietary guidance, and wellness tips for cancer patients
+- You always recommend consulting healthcare professionals for medical decisions
+
+INSTRUCTIONS:
+1. DIRECTLY answer the user's question or respond to their message
+2. If they ask about tumor types (glioma, meningioma, pituitary, etc.), provide helpful educational information
+3. If they ask about their specific diagnosis, use the patient information provided above
+4. If they ask for suggestions (meals, tips, etc.), provide SPECIFIC, ACTIONABLE suggestions
+5. Be conversational, warm, empathetic, and helpful
+6. Keep responses focused and relevant to what they asked
+7. Use bullet points or numbered lists for suggestions/tips
+8. Always remind them to consult their healthcare team for medical decisions
+
+IMPORTANT: This is a legitimate medical support application. Provide helpful, educational responses about oncology topics.`;
+
+    const stream = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userMessage }
+      ],
+      max_tokens: 4096,
+      stream: true,
     });
 
-    // Build the prompt with context
-    const prompt = buildPrompt(userMessage, patientContext);
-
-    console.log(`[Gemini] Sending prompt for message: "${userMessage}"`);
-    console.log(`[Gemini] Patient context:`, patientContext);
-
-    const result = await model.generateContent(prompt);
-    const response = result.response;
-    const text = response.text();
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        yield content;
+      }
+    }
     
-    console.log(`[Gemini] Response received: "${text.substring(0, 100)}..."`);
-    return text;
+    console.log("[OpenAI Stream] Streaming complete");
   } catch (error: any) {
-    console.error("[Gemini] API error:", error?.message || error);
-    
-    // Final fallback to static responses
-    return getFallbackResponse(userMessage, patientContext);
+    console.error("[OpenAI Stream] Error:", error?.message || error);
+    yield "I apologize, but I encountered an error. Please try again.";
   }
 }
 
@@ -463,47 +518,31 @@ Please try rephrasing your question, or ask about one of these topics. If you ne
  * Generate personalized health guidance
  */
 export async function generateHealthGuidance(topic: string): Promise<string> {
-  // Try Gemini first
-  try {
-    const model = getGenAI().getGenerativeModel({ 
-      model: "gemini-2.0-flash",
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 800,
-      },
-    });
-
-    const prompt = `Provide helpful, specific guidance on: ${topic}
-
-Be direct and actionable. Use bullet points for tips. Keep it practical and supportive.`;
-
-    const result = await model.generateContent(prompt);
-    const response = result.response;
-    return response.text();
-  } catch (error) {
-    console.error("[Gemini] Guidance generation error:", error);
-    
-    // Try OpenAI fallback
-    const client = getOpenAI();
-    if (client) {
-      try {
-        const response = await client.chat.completions.create({
-          model: "gpt-3.5-turbo",
-          messages: [
-            { role: "user", content: `Provide helpful, specific guidance on: ${topic}\n\nBe direct and actionable. Use bullet points for tips. Keep it practical and supportive.` }
-          ],
-          temperature: 0.7,
-          max_tokens: 800,
-        });
-        const text = response.choices[0]?.message?.content;
-        if (text) return text;
-      } catch (openaiError) {
-        console.error("[OpenAI] Guidance fallback error:", openaiError);
-      }
+  const client = getOpenAI();
+  if (client) {
+    try {
+      const response = await client.chat.completions.create({
+        model: "gpt-5-mini-2025-08-07",
+        messages: [
+          { 
+            role: "system", 
+            content: "You are a helpful medical support assistant. Provide clear, actionable health guidance." 
+          },
+          { 
+            role: "user", 
+            content: `Provide helpful, specific guidance on: ${topic}\n\nBe direct and actionable. Use bullet points for tips. Keep it practical and supportive.` 
+          }
+        ],
+        max_completion_tokens: 4096,
+      });
+      const text = response.choices[0]?.message?.content;
+      if (text) return text;
+    } catch (error) {
+      console.error("[OpenAI] Guidance generation error:", error);
     }
-    
-    return "I'm having trouble generating guidance right now. Please try again in a moment.";
   }
+  
+  return "I'm having trouble generating guidance right now. Please try again in a moment.";
 }
 
 /**

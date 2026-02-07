@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -25,8 +25,33 @@ type ReminderFormData = z.infer<typeof reminderFormSchema>;
 
 export default function HealthReminders() {
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [editingReminder, setEditingReminder] = useState<HealthReminder | null>(null);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
+    'Notification' in window ? Notification.permission : 'denied'
+  );
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Check notification permission on mount
+  useEffect(() => {
+    if ('Notification' in window) {
+      setNotificationPermission(Notification.permission);
+    }
+  }, []);
+
+  const requestNotificationPermission = async () => {
+    if ('Notification' in window) {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      
+      if (permission === 'granted') {
+        toast({
+          title: "Notifications Enabled",
+          description: "You'll receive alerts when reminders are due.",
+        });
+      }
+    }
+  };
 
   const { data: reminders, isLoading } = useQuery<HealthReminder[]>({
     queryKey: ["/api/health-reminders"],
@@ -43,25 +68,54 @@ export default function HealthReminders() {
     },
   });
 
+  // Reset form when editing reminder changes
+  useEffect(() => {
+    if (editingReminder) {
+      form.reset({
+        title: editingReminder.title,
+        type: editingReminder.type,
+        time: editingReminder.time || "",  // Keep as 12-hour format
+        frequency: editingReminder.frequency || "daily",
+      });
+    } else {
+      form.reset({
+        title: "",
+        type: "medication",
+        time: "",
+        frequency: "daily",
+      });
+    }
+  }, [editingReminder, form]);
+
   const createReminderMutation = useMutation({
     mutationFn: async (data: ReminderFormData) => {
-      const response = await apiRequest("POST", "/api/health-reminders", data);
-      return response.json();
+      if (editingReminder) {
+        // Update existing reminder
+        const response = await apiRequest("PUT", `/api/health-reminders/${editingReminder.id}`, data);
+        return response.json();
+      } else {
+        // Create new reminder
+        const response = await apiRequest("POST", "/api/health-reminders", data);
+        return response.json();
+      }
     },
     onSuccess: () => {
       toast({
-        title: "Reminder Added",
-        description: "Your health reminder has been created successfully.",
+        title: editingReminder ? "Reminder Updated" : "Reminder Added",
+        description: editingReminder 
+          ? "Your reminder has been updated successfully."
+          : "Your health reminder has been created successfully.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/health-reminders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
       setShowAddDialog(false);
+      setEditingReminder(null);
       form.reset();
     },
     onError: (error) => {
       toast({
         title: "Error",
-        description: "Failed to create reminder. Please try again.",
+        description: editingReminder ? "Failed to update reminder." : "Failed to create reminder. Please try again.",
         variant: "destructive",
       });
       console.error("Reminder creation error:", error);
@@ -69,7 +123,7 @@ export default function HealthReminders() {
   });
 
   const updateReminderMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<InsertHealthReminder> }) => {
+    mutationFn: async ({ id, data }: { id: string; data: Partial<HealthReminder> }) => {
       const response = await apiRequest("PUT", `/api/health-reminders/${id}`, data);
       return response.json();
     },
@@ -87,18 +141,84 @@ export default function HealthReminders() {
     },
   });
 
+  // Acknowledge reminder mutation (for doctor-prescribed reminders)
+  const acknowledgeReminderMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await apiRequest("POST", `/api/health-reminders/${id}/acknowledge`, {});
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({
+        title: "Reminder Acknowledged",
+        description: "Your doctor will be notified that you've seen this reminder.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/health-reminders"] });
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to acknowledge reminder.",
+        variant: "destructive",
+      });
+      console.error("Reminder acknowledge error:", error);
+    },
+  });
+
+  const deleteReminderMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const response = await apiRequest("DELETE", `/api/health-reminders/${id}`, {});
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({
+        title: "Reminder Deleted",
+        description: "Your reminder has been deleted successfully.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/health-reminders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to delete reminder.",
+        variant: "destructive",
+      });
+      console.error("Reminder delete error:", error);
+    },
+  });
+
   const onSubmit = (data: ReminderFormData) => {
     createReminderMutation.mutate(data);
   };
 
   const toggleCompletion = (reminder: HealthReminder) => {
-    updateReminderMutation.mutate({
-      id: reminder.id,
-      data: {
-        completed: !reminder.completed,
-        completedAt: !reminder.completed ? new Date() : null,
-      },
-    });
+    const isCompleting = !reminder.completed;
+    const isDoctorReminder = !!(reminder as any).doctorId;
+    const isNotAcknowledged = !(reminder as any).acknowledged;
+    
+    // If completing a doctor-prescribed reminder that hasn't been acknowledged, acknowledge it too
+    if (isCompleting && isDoctorReminder && isNotAcknowledged) {
+      // First acknowledge, then complete
+      acknowledgeReminderMutation.mutate(reminder.id, {
+        onSuccess: () => {
+          updateReminderMutation.mutate({
+            id: reminder.id,
+            data: {
+              completed: true,
+              completedAt: new Date().toISOString(),
+            },
+          });
+        },
+      });
+    } else {
+      updateReminderMutation.mutate({
+        id: reminder.id,
+        data: {
+          completed: !reminder.completed,
+          completedAt: !reminder.completed ? new Date().toISOString() : null,
+        },
+      });
+    }
   };
 
   const getTypeIcon = (type: string) => {
@@ -153,11 +273,38 @@ export default function HealthReminders() {
   };
 
   const todayReminders = reminders?.filter(r => r.frequency === "daily") || [];
+  const activeRemindersCount = todayReminders.filter(r => !r.completed).length;
 
   return (
     <Card className="border-0 shadow-lg overflow-hidden">
       <div className="h-1 gradient-primary"></div>
       <CardContent className="p-6">
+        {/* Notification Permission Banner */}
+        {notificationPermission !== 'granted' && todayReminders.length > 0 && (
+          <div className="mb-4 p-4 bg-yellow-50 dark:bg-yellow-900/20 border-l-4 border-yellow-400 rounded-lg">
+            <div className="flex items-start gap-3">
+              <i className="fas fa-bell text-yellow-600 dark:text-yellow-400 mt-0.5"></i>
+              <div className="flex-1">
+                <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
+                  Enable Reminder Notifications
+                </p>
+                <p className="text-xs text-yellow-700 dark:text-yellow-300 mt-1">
+                  Get pop-up alerts with sound when your reminders are due
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={requestNotificationPermission}
+                className="bg-white dark:bg-gray-800 border-yellow-400 hover:bg-yellow-50 text-yellow-800 dark:text-yellow-200"
+              >
+                <i className="fas fa-bell mr-1.5"></i>
+                Enable
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="flex justify-between items-center mb-6">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-purple-500/10 rounded-xl">
@@ -165,16 +312,23 @@ export default function HealthReminders() {
             </div>
             <div>
               <h3 className="text-lg font-semibold text-foreground">Today's Reminders</h3>
-              <p className="text-xs text-muted-foreground">{todayReminders.length} active</p>
+              <p className="text-xs text-muted-foreground">{activeRemindersCount} active</p>
             </div>
           </div>
-          <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+          <Dialog open={showAddDialog} onOpenChange={(open) => {
+            setShowAddDialog(open);
+            if (!open) {
+              setEditingReminder(null);
+              form.reset();
+            }
+          }}>
             <DialogTrigger asChild>
               <Button
                 variant="outline"
                 size="sm"
                 className="border-2 hover:border-primary hover:bg-primary/5"
                 data-testid="button-add-reminder"
+                onClick={() => setEditingReminder(null)}
               >
                 <i className="fas fa-plus mr-1.5"></i>Add
               </Button>
@@ -183,7 +337,7 @@ export default function HealthReminders() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <i className="fas fa-bell text-primary"></i>
-                  Add Health Reminder
+                  {editingReminder ? "Edit Health Reminder" : "Add Health Reminder"}
                 </DialogTitle>
               </DialogHeader>
               <Form {...form}>
@@ -230,15 +384,58 @@ export default function HealthReminders() {
                   <FormField
                     control={form.control}
                     name="time"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Time</FormLabel>
-                        <FormControl>
-                          <Input placeholder="9:00 AM" className="border-2" {...field} value={field.value || ""} data-testid="input-reminder-time" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+                    render={({ field }) => {
+                      // Convert stored 12-hour format to 24-hour for display
+                      const convertTo24Hour = (time12h: string): string => {
+                        if (!time12h) return '';
+                        try {
+                          const match = time12h.match(/(\d+):(\d+)\s*(AM|PM)/i);
+                          if (!match) return '';
+                          
+                          let hours = parseInt(match[1]);
+                          const minutes = match[2];
+                          const period = match[3].toUpperCase();
+                          
+                          if (period === 'PM' && hours !== 12) hours += 12;
+                          if (period === 'AM' && hours === 12) hours = 0;
+                          
+                          return `${hours.toString().padStart(2, '0')}:${minutes}`;
+                        } catch (e) {
+                          return '';
+                        }
+                      };
+
+                      return (
+                        <FormItem>
+                          <FormLabel>Time</FormLabel>
+                          <FormControl>
+                            <Input 
+                              type="time" 
+                              className="border-2" 
+                              value={convertTo24Hour(field.value || "")}
+                              data-testid="input-reminder-time"
+                              onChange={(e) => {
+                                // Convert 24h format to 12h format with AM/PM for storage
+                                const value = e.target.value;
+                                if (!value) {
+                                  field.onChange('');
+                                  return;
+                                }
+                                const [hours, minutes] = value.split(':');
+                                const hour = parseInt(hours);
+                                const ampm = hour >= 12 ? 'PM' : 'AM';
+                                const hour12 = hour % 12 || 12;
+                                field.onChange(`${hour12}:${minutes} ${ampm}`);
+                              }}
+                            />
+                          </FormControl>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            You'll receive a notification at this time
+                          </p>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }}
                   />
 
                   <FormField
@@ -273,12 +470,12 @@ export default function HealthReminders() {
                     {createReminderMutation.isPending ? (
                       <>
                         <i className="fas fa-spinner fa-spin mr-2"></i>
-                        Adding...
+                        {editingReminder ? "Updating..." : "Adding..."}
                       </>
                     ) : (
                       <>
-                        <i className="fas fa-plus mr-2"></i>
-                        Add Reminder
+                        <i className={`fas ${editingReminder ? 'fa-save' : 'fa-plus'} mr-2`}></i>
+                        {editingReminder ? "Update Reminder" : "Add Reminder"}
                       </>
                     )}
                   </Button>
@@ -301,8 +498,12 @@ export default function HealthReminders() {
             todayReminders.map((reminder, index) => (
               <div
                 key={reminder.id}
-                className={`group flex items-center gap-3 p-4 rounded-xl border border-border hover:border-primary/30 hover:shadow-md transition-all duration-300 ${
-                  reminder.completed ? 'bg-muted/30' : 'bg-card'
+                className={`group flex items-center gap-3 p-4 rounded-xl border ${
+                  (reminder as any).doctorId 
+                    ? 'border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/20 dark:border-indigo-800' 
+                    : 'border-border hover:border-primary/30'
+                } hover:shadow-md transition-all duration-300 ${
+                  reminder.completed ? 'bg-muted/30' : ''
                 }`}
                 style={{ animationDelay: `${index * 100}ms` }}
                 data-testid={`reminder-${reminder.id}`}
@@ -311,26 +512,97 @@ export default function HealthReminders() {
                   <i className={`${getTypeIcon(reminder.type)} text-white text-sm`}></i>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-medium ${reminder.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`} data-testid={`reminder-title-${reminder.id}`}>
-                    {reminder.title}
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className={`text-sm font-medium ${reminder.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`} data-testid={`reminder-title-${reminder.id}`}>
+                      {reminder.title}
+                    </p>
+                    {(reminder as any).doctorId && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
+                        <i className="fas fa-user-md mr-1 text-[10px]"></i>
+                        Doctor
+                      </span>
+                    )}
+                    {(reminder as any).doctorId && (reminder as any).acknowledged && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                        <i className="fas fa-check mr-1 text-[10px]"></i>
+                        Acknowledged
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-muted-foreground" data-testid={`reminder-time-${reminder.id}`}>
                     <i className="fas fa-clock mr-1"></i>
                     {reminder.time || 'No time set'}
                   </p>
+                  {(reminder as any).notes && (
+                    <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">
+                      <i className="fas fa-info-circle mr-1"></i>
+                      {(reminder as any).notes}
+                    </p>
+                  )}
                 </div>
-                <button
-                  onClick={() => toggleCompletion(reminder)}
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
-                    reminder.completed
-                      ? "bg-green-500 text-white shadow-md"
-                      : "border-2 border-muted-foreground/30 text-muted-foreground hover:border-green-500 hover:text-green-500"
-                  }`}
-                  disabled={updateReminderMutation.isPending}
-                  data-testid={`button-toggle-${reminder.id}`}
-                >
-                  <i className={`fas ${reminder.completed ? 'fa-check' : 'fa-circle'} text-xs`}></i>
-                </button>
+                <div className="flex items-center gap-2">
+                  {/* Doctor-prescribed reminders: Only show Acknowledge button */}
+                  {(reminder as any).doctorId && (
+                    <>
+                      {!(reminder as any).acknowledged ? (
+                        <button
+                          onClick={() => acknowledgeReminderMutation.mutate(reminder.id)}
+                          className="px-3 py-1.5 rounded-lg flex items-center justify-center transition-all bg-indigo-100 text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-900 dark:text-indigo-200 dark:hover:bg-indigo-800 text-xs font-medium"
+                          disabled={acknowledgeReminderMutation.isPending}
+                          title="Acknowledge this reminder from your doctor"
+                        >
+                          <i className="fas fa-thumbs-up mr-1.5"></i>
+                          Acknowledge
+                        </button>
+                      ) : (
+                        <span className="px-3 py-1.5 rounded-lg bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-200 text-xs font-medium flex items-center">
+                          <i className="fas fa-check-circle mr-1.5"></i>
+                          Acknowledged
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {/* Patient's own reminders: Show edit, delete, and complete buttons */}
+                  {!(reminder as any).doctorId && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setEditingReminder(reminder);
+                          setShowAddDialog(true);
+                        }}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center transition-all border-2 border-muted-foreground/30 text-muted-foreground hover:border-blue-500 hover:text-blue-500 hover:bg-blue-50"
+                        title="Edit reminder"
+                      >
+                        <i className="fas fa-edit text-xs"></i>
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (window.confirm('Are you sure you want to delete this reminder?')) {
+                            deleteReminderMutation.mutate(reminder.id);
+                          }
+                        }}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center transition-all border-2 border-muted-foreground/30 text-muted-foreground hover:border-red-500 hover:text-red-500 hover:bg-red-50"
+                        disabled={deleteReminderMutation.isPending}
+                        title="Delete reminder"
+                      >
+                        <i className="fas fa-trash text-xs"></i>
+                      </button>
+                      <button
+                        onClick={() => toggleCompletion(reminder)}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                          reminder.completed
+                            ? "bg-green-500 text-white shadow-md ring-2 ring-green-500/30"
+                            : "border-2 border-muted-foreground/30 text-muted-foreground hover:border-green-500 hover:text-green-500 hover:bg-green-50 dark:hover:bg-green-500/10"
+                        }`}
+                        disabled={updateReminderMutation.isPending}
+                        data-testid={`button-toggle-${reminder.id}`}
+                        title={reminder.completed ? "Mark as incomplete" : "Mark as complete"}
+                      >
+                        <i className={`fas ${reminder.completed ? 'fa-check' : 'fa-circle'} ${reminder.completed ? 'text-sm' : 'text-[8px]'}`}></i>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             ))
           ) : (

@@ -6,8 +6,16 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/useAuth";
 import Auth from "@/pages/auth";
 import Dashboard from "@/pages/dashboard";
+import DoctorDashboard from "@/pages/doctor-dashboard";
+import TechnicianDashboard from "@/pages/technician-dashboard";
 import Onboarding from "@/pages/onboarding";
 import NotFound from "@/pages/not-found";
+
+interface UserWithRole {
+  id: string;
+  role: string;
+  hasPatientProfile?: boolean;
+}
 
 function Router() {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -36,23 +44,51 @@ function Router() {
     );
   }
 
-  // Authenticated but no patient profile - show onboarding
-  if (!(user as any)?.hasPatientProfile) {
-    return (
-      <Switch>
-        <Route path="/" component={Onboarding} />
-        <Route component={Onboarding} />
-      </Switch>
-    );
-  }
+  const userRole = (user as UserWithRole)?.role;
 
-  // Authenticated with patient profile - show dashboard
-  return (
-    <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route component={Dashboard} />
-    </Switch>
-  );
+  // Route based on user role
+  switch (userRole) {
+    case 'doctor':
+      // Doctors go directly to doctor dashboard
+      return (
+        <Switch>
+          <Route path="/" component={DoctorDashboard} />
+          <Route path="/doctor" component={DoctorDashboard} />
+          <Route component={DoctorDashboard} />
+        </Switch>
+      );
+    
+    case 'technician':
+      // Technicians go directly to technician dashboard
+      return (
+        <Switch>
+          <Route path="/" component={TechnicianDashboard} />
+          <Route path="/technician" component={TechnicianDashboard} />
+          <Route component={TechnicianDashboard} />
+        </Switch>
+      );
+    
+    case 'user':
+    default:
+      // Patients (users) need onboarding first if no profile
+      if (!(user as UserWithRole)?.hasPatientProfile) {
+        return (
+          <Switch>
+            <Route path="/" component={Onboarding} />
+            <Route component={Onboarding} />
+          </Switch>
+        );
+      }
+      
+      // Authenticated patient with profile - show patient dashboard
+      return (
+        <Switch>
+          <Route path="/" component={Dashboard} />
+          <Route path="/patient" component={Dashboard} />
+          <Route component={Dashboard} />
+        </Switch>
+      );
+  }
 }
 
 function App() {

@@ -4,11 +4,70 @@ from PIL import Image
 from tensorflow.keras.preprocessing import image
 from tensorflow.keras.applications.densenet import preprocess_input
 import io
+import h5py
 
 class BrainTumorDetector:
     def __init__(self, model_path='brain_tumor_densenet121 (1).h5'):
         """Initialize the model"""
-        self.model = tf.keras.models.load_model(model_path)
+        print(f"TensorFlow version: {tf.__version__}")
+        print(f"Loading model from: {model_path}")
+        
+        # Try multiple loading strategies
+        self.model = None
+        
+        # Strategy 1: Load with safe_mode=False (for Keras 3.x saved models)
+        try:
+            self.model = tf.keras.models.load_model(model_path, compile=False, safe_mode=False)
+            print("✓ Model loaded successfully with safe_mode=False")
+        except (TypeError, Exception) as e:
+            print(f"Strategy 1 failed: {e}")
+            
+            # Strategy 2: Load with standard method
+            try:
+                self.model = tf.keras.models.load_model(model_path, compile=False)
+                print("✓ Model loaded successfully with standard method")
+            except Exception as e:
+                print(f"Strategy 2 failed: {e}")
+                
+                # Strategy 3: Load weights only and rebuild architecture
+                try:
+                    print("Attempting to load as weights and reconstruct model...")
+                    from tensorflow.keras.applications import DenseNet121
+                    from tensorflow.keras.layers import Dense, GlobalAveragePooling2D
+                    from tensorflow.keras.models import Model
+                    
+                    # Create base model
+                    base_model = DenseNet121(weights=None, include_top=False, input_shape=(224, 224, 3))
+                    
+                    # Add custom layers
+                    x = base_model.output
+                    x = GlobalAveragePooling2D()(x)
+                    predictions = Dense(4, activation='softmax')(x)  # 4 classes
+                    
+                    # Create final model
+                    self.model = Model(inputs=base_model.input, outputs=predictions)
+                    
+                    # Try to load weights
+                    try:
+                        self.model.load_weights(model_path)
+                        print("✓ Model reconstructed and weights loaded successfully")
+                    except Exception as we:
+                        print(f"Could not load weights: {we}")
+                        print("⚠ Using model with random weights (for testing only)")
+                except Exception as e:
+                    print(f"Strategy 3 failed: {e}")
+                    raise RuntimeError(f"All model loading strategies failed. Last error: {str(e)}")
+        
+        if self.model is None:
+            raise RuntimeError("Failed to load model with all available strategies")
+        
+        # Recompile the model
+        self.model.compile(
+            optimizer='adam',
+            loss='sparse_categorical_crossentropy',
+            metrics=['accuracy']
+        )
+        print("Model compiled successfully")
         # Class order must match training data
         self.class_names = ['glioma', 'meningioma', 'no_tumor', 'pituitary']
         

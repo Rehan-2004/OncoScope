@@ -13,6 +13,56 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// Technician notifications (doctor requests clearer MRI)
+export const technicianNotifications = pgTable("technician_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  scanId: varchar("scan_id").notNull(),
+  technicianId: varchar("technician_id").notNull(),
+  doctorId: varchar("doctor_id").notNull(),
+  message: text("message").notNull(),
+  status: varchar("status").default('unread'), // 'unread', 'read', 'resolved'
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export type TechnicianNotification = typeof technicianNotifications.$inferSelect;
+export type InsertTechnicianNotification = typeof technicianNotifications.$inferInsert;
+
+// Doctor availability - time slots when doctors are available
+export const doctorAvailability = pgTable("doctor_availability", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  doctorId: varchar("doctor_id").references(() => users.id).notNull(),
+  availableDate: timestamp("available_date").notNull(), // Specific date when doctor is available
+  startTime: varchar("start_time").notNull(), // e.g., "09:00"
+  endTime: varchar("end_time").notNull(), // e.g., "17:00"
+  slotDurationMinutes: integer("slot_duration_minutes").default(30), // Duration of each appointment slot
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export type DoctorAvailability = typeof doctorAvailability.$inferSelect;
+export type InsertDoctorAvailability = typeof doctorAvailability.$inferInsert;
+
+// Appointment statuses
+export const appointmentStatuses = ['pending', 'confirmed', 'cancelled', 'completed'] as const;
+export type AppointmentStatus = typeof appointmentStatuses[number];
+
+// Appointments between patients and doctors
+export const appointments = pgTable("appointments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  patientId: varchar("patient_id").references(() => patients.id).notNull(),
+  doctorId: varchar("doctor_id").references(() => users.id).notNull(),
+  appointmentDate: timestamp("appointment_date").notNull(), // The date and time of the appointment
+  endTime: timestamp("end_time").notNull(), // End time of the appointment
+  status: varchar("status").default('pending'), // 'pending', 'confirmed', 'cancelled', 'completed'
+  reason: text("reason"), // Reason for the appointment
+  notes: text("notes"), // Additional notes
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type Appointment = typeof appointments.$inferSelect;
+export type InsertAppointment = typeof appointments.$inferInsert;
+
 // Session storage table for Replit Auth
 export const sessions = pgTable(
   "sessions",
@@ -24,6 +74,10 @@ export const sessions = pgTable(
   (table) => [index("IDX_session_expire").on(table.expire)],
 );
 
+// User roles enum
+export const userRoles = ['user', 'doctor', 'technician'] as const;
+export type UserRole = typeof userRoles[number];
+
 // User storage table for simple auth
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -32,6 +86,11 @@ export const users = pgTable("users", {
   password: varchar("password").notNull(),
   firstName: varchar("first_name"),
   lastName: varchar("last_name"),
+  role: varchar("role").notNull().default('user'), // 'user', 'doctor', 'technician'
+  specialization: varchar("specialization"), // For doctors (e.g., 'Neurologist', 'Oncologist')
+  licenseNumber: varchar("license_number"), // For doctors
+  department: varchar("department"), // For technicians
+  employeeId: varchar("employee_id"), // For technicians
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -48,6 +107,14 @@ export const patients = pgTable("patients", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// MRI scan workflow status
+export const scanStatuses = ['pending_review', 'verified', 'forwarded_to_patient'] as const;
+export type ScanStatus = typeof scanStatuses[number];
+
+// Severity levels for doctor assessment
+export const severityLevels = ['low', 'moderate', 'high', 'critical'] as const;
+export type SeverityLevel = typeof severityLevels[number];
+
 // MRI scans and analysis results
 export const mriScans = pgTable("mri_scans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -60,6 +127,21 @@ export const mriScans = pgTable("mri_scans", {
   tumorSize: decimal("tumor_size", { precision: 5, scale: 2 }), // in cm
   confidence: decimal("confidence", { precision: 5, scale: 2 }), // AI confidence %
   analysisComplete: boolean("analysis_complete").default(false),
+  
+  // Workflow fields for technician -> doctor -> patient flow
+  uploadedByTechnicianId: varchar("uploaded_by_technician_id").references(() => users.id), // Technician who uploaded
+  assignedDoctorId: varchar("assigned_doctor_id").references(() => users.id), // Doctor assigned to review
+  status: varchar("status").default('pending_review'), // 'pending_review', 'verified', 'forwarded_to_patient'
+  
+  // Doctor verification fields
+  doctorVerifiedTumorType: varchar("doctor_verified_tumor_type"), // Doctor's verified/corrected tumor type
+  doctorVerifiedGrade: varchar("doctor_verified_grade"), // Doctor's verified/corrected grade
+  severityLevel: varchar("severity_level"), // 'low', 'moderate', 'high', 'critical'
+  doctorNotes: text("doctor_notes"), // Doctor's notes for patient
+  recommendedNextScanDate: timestamp("recommended_next_scan_date"), // Doctor's recommended next scan date
+  verifiedAt: timestamp("verified_at"), // When doctor verified
+  forwardedToPatientAt: timestamp("forwarded_to_patient_at"), // When forwarded to patient
+  
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -67,12 +149,16 @@ export const mriScans = pgTable("mri_scans", {
 export const healthReminders = pgTable("health_reminders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   patientId: varchar("patient_id").references(() => patients.id).notNull(),
+  doctorId: varchar("doctor_id").references(() => users.id), // If set, this is a doctor-prescribed reminder
   title: text("title").notNull(),
   type: varchar("type").notNull(), // "medication", "hydration", "diet", "rest", "exercise"
   time: varchar("time"), // e.g., "9:00 AM", "Every 2 hours"
   frequency: varchar("frequency"), // "daily", "weekly", "as_needed"
+  notes: text("notes"), // Additional instructions from doctor
   completed: boolean("completed").default(false),
   completedAt: timestamp("completed_at"),
+  acknowledged: boolean("acknowledged").default(false), // Patient acknowledged the reminder
+  acknowledgedAt: timestamp("acknowledged_at"), // When patient acknowledged
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -121,12 +207,44 @@ export const insertUserSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
+  role: z.enum(['user', 'doctor', 'technician']).default('user'),
+  specialization: z.string().optional(),
+  licenseNumber: z.string().optional(),
+  department: z.string().optional(),
+  employeeId: z.string().optional(),
 });
 export type InsertUser = z.infer<typeof insertUserSchema>;
+
+// Doctor registration schema
+export const insertDoctorSchema = z.object({
+  username: z.string().min(3).max(50),
+  email: z.string().email(),
+  password: z.string().min(6),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  role: z.literal('doctor'),
+  specialization: z.string().min(1).max(100),
+  licenseNumber: z.string().min(1).max(50),
+});
+export type InsertDoctor = z.infer<typeof insertDoctorSchema>;
+
+// Technician registration schema
+export const insertTechnicianSchema = z.object({
+  username: z.string().min(3).max(50),
+  email: z.string().email(),
+  password: z.string().min(6),
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  role: z.literal('technician'),
+  department: z.string().min(1).max(100),
+  employeeId: z.string().min(1).max(50),
+});
+export type InsertTechnician = z.infer<typeof insertTechnicianSchema>;
 
 export const loginSchema = z.object({
   username: z.string(),
   password: z.string(),
+  role: z.enum(['user', 'doctor', 'technician']).optional(),
 });
 export type LoginData = z.infer<typeof loginSchema>;
 

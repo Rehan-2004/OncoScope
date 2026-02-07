@@ -1,10 +1,10 @@
+// Load environment variables FIRST before any other imports
 import dotenv from "dotenv";
+dotenv.config();
+
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-
-// Load environment variables from .env file
-dotenv.config();
 
 const app = express();
 app.use(express.json());
@@ -58,8 +58,8 @@ app.use((req, res, next) => {
   }
 
   const port = parseInt(process.env.PORT || '5000', 10);
-  // Use only one listen call:
-  app.listen(port, '127.0.0.1', () => {
+  // Use the server from registerRoutes:
+  server.listen(port, '127.0.0.1', () => {
     log(`Server running on http://127.0.0.1:${port}`);
   });
 })();

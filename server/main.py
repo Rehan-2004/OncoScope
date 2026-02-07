@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 from ai_model_service import BrainTumorDetector
 import os
 import logging
@@ -8,24 +9,14 @@ import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Brain Tumor Detection API")
-
-# Add CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 # Initialize the model globally
 detector = None
 
-@app.on_event("startup")
-async def load_model():
-    """Load the model on startup"""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifespan event handler for startup and shutdown"""
     global detector
+    # Startup
     try:
         # The model file should be in the parent directory of server
         model_path = os.path.join(os.path.dirname(__file__), '..', 'brain_tumor_densenet121 (1).h5')
@@ -35,6 +26,22 @@ async def load_model():
     except Exception as e:
         logger.error(f"Failed to load model: {str(e)}")
         raise
+    
+    yield
+    
+    # Shutdown
+    logger.info("Shutting down...")
+
+app = FastAPI(title="Brain Tumor Detection API", lifespan=lifespan)
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 async def health_check():
